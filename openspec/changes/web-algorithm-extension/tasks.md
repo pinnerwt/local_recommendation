@@ -43,16 +43,16 @@
 
 ## 6. Infrastructure: Content Extraction
 
-- [ ] 6.1 Write tests for HTML-to-Markdown converter (strip scripts/styles/nav, preserve headings/lists/links/code blocks)
-- [ ] 6.2 Implement `src/infra/extraction/markdown-converter.ts` — turndown-based converter with element stripping rules
-- [ ] 6.3 Write tests for semantic truncation (paragraph-boundary cuts, heading prioritization, `[truncated]` marker, token budget)
-- [ ] 6.4 Add semantic truncation to markdown converter — truncate at paragraph boundaries within configurable token budget
-- [ ] 6.5 Write tests for readability scoring (high-quality article >70, low-quality page <30, text-to-markup ratio)
-- [ ] 6.6 Implement readability scorer in markdown converter — compute 0-100 score from content density and structural quality
-- [ ] 6.7 Write tests for declarative extraction plan interpreter (CSS selector queries, transform operations, strip selectors, fallback on failure)
-- [ ] 6.8 Implement `src/infra/extraction/interpreter.ts` — execute JSON extraction plans against DOM, apply transforms (extractNumber, extractText, trim)
-- [ ] 6.9 Write tests for extraction plan generator (LLM structured output request, plan schema validation, IndexedDB caching by domain)
-- [ ] 6.10 Implement `src/infra/extraction/plan-generator.ts` — send DOM structure to LLM, parse JSON plan response, store in IndexedDB
+- [x] 6.1 Write tests for HTML-to-Markdown converter (strip scripts/styles/nav, preserve headings/lists/links/code blocks)
+- [x] 6.2 Implement `src/infra/extraction/markdown-converter.ts` — turndown-based converter with element stripping rules
+- [x] 6.3 Write tests for semantic truncation (paragraph-boundary cuts, heading prioritization, `[truncated]` marker, token budget)
+- [x] 6.4 Add semantic truncation to markdown converter — truncate at paragraph boundaries within configurable token budget
+- [x] 6.5 Write tests for readability scoring (high-quality article >70, low-quality page <30, text-to-markup ratio)
+- [x] 6.6 Implement readability scorer in markdown converter — compute 0-100 score from content density and structural quality
+- [x] 6.7 Write tests for declarative extraction plan interpreter (CSS selector queries, transform operations, strip selectors, fallback on failure)
+- [x] 6.8 Implement `src/infra/extraction/interpreter.ts` — execute JSON extraction plans against DOM, apply transforms (extractNumber, extractText, trim)
+- [x] 6.9 Write tests for extraction plan generator (LLM structured output request, plan schema validation, IndexedDB caching by domain)
+- [x] 6.10 Implement `src/infra/extraction/plan-generator.ts` — send DOM structure to LLM, parse JSON plan response, store in IndexedDB
 
 ## 7. Infrastructure: UI Utilities
 

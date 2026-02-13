@@ -16,6 +16,7 @@
     "@types/turndown": "^5.0.6",
     "@wxt-dev/module-react": "^1.1.5",
     "chrome-types": "^0.1.415",
+    "linkedom": "^0.18.12",
     "wxt": "^0.20.17"
   },
   "peerDependencies": {
