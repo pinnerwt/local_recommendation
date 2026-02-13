@@ -66,11 +66,17 @@ The extension SHALL support a "mute" action that disables all extension activity
 - **THEN** the mute SHALL NOT be restored (session storage is cleared)
 
 ### Requirement: Breathing light effect on extension-opened tabs
-Tabs opened by the extension (e.g., from predictive preload or discovery feed) SHALL display a configurable breathing light border effect to visually distinguish them from user-opened tabs.
+Tabs opened by the extension (e.g., from temporal routines workspace preparation) SHALL display a configurable breathing light border effect to visually distinguish them from user-opened tabs. The background service worker's `applyBreathingLight` callback SHALL send a real message to the content script to enable the effect.
 
 #### Scenario: Extension-opened tab shows breathing light
-- **WHEN** the extension opens a new tab programmatically
-- **THEN** the tab's page SHALL display a pulsing border glow effect via the content script
+- **WHEN** the extension opens a new tab via workspace preparation
+- **THEN** the background service worker SHALL send a `enableBreathingLight` message to the tab's content script via `chrome.tabs.sendMessage`
+- **THEN** the content script SHALL instantiate the `BreathingLight` class with the configured color from storage
+
+#### Scenario: Content script listens for breathing light activation
+- **WHEN** the content script bootstraps on a page
+- **THEN** it SHALL register a message listener for `enableBreathingLight` messages
+- **THEN** upon receiving the message, it SHALL create and enable a `BreathingLight` instance on the document
 
 #### Scenario: Breathing light color is configurable
 - **WHEN** the user changes the breathing light color in settings
