@@ -79,7 +79,7 @@ export default defineBackground(() => {
   const detector = new TemporalPatternDetector();
   const preparer = new WorkspacePreparer({
     openTab: async (url) => {
-      await chrome.tabs.create({ url });
+      await chrome.tabs.create({ url, active: false });
     },
     getUrlsForTopics: async (topics) => {
       const trending = await getTrendingContent();

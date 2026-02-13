@@ -107,6 +107,9 @@ export interface ProtocolMap {
 
   // Token usage
   getTokenUsage(data: { period: 'today' | 'week' | 'month' | 'all' }): TokenUsage[];
+
+  // Tab management
+  openBackgroundTab(data: { url: string }): void;
 }
 
 // ── Messaging Instance ───────────────────────────────────────────────

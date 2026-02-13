@@ -197,6 +197,45 @@ describe('background message handlers', () => {
     expect(deps.cacheExtractionPlan).toHaveBeenCalledTimes(1);
   });
 
+  it('openBackgroundTab creates tab with active: false', async () => {
+    const handler = handlers.openBackgroundTab;
+    expect(handler).toBeDefined();
+
+    const tabsCreateMock = mock(async () => ({ id: 99 }));
+    (chrome.tabs as Record<string, unknown>).create = tabsCreateMock;
+
+    await handler!({ data: { url: 'https://example.com/article' } });
+
+    expect(tabsCreateMock).toHaveBeenCalledWith({
+      url: 'https://example.com/article',
+      active: false,
+    });
+  });
+
+  it('openBackgroundTab ignores empty URL without throwing', async () => {
+    const handler = handlers.openBackgroundTab;
+    expect(handler).toBeDefined();
+
+    const tabsCreateMock = mock(async () => ({ id: 99 }));
+    (chrome.tabs as Record<string, unknown>).create = tabsCreateMock;
+
+    await handler!({ data: { url: '' } });
+
+    expect(tabsCreateMock).not.toHaveBeenCalled();
+  });
+
+  it('openBackgroundTab ignores URL without protocol', async () => {
+    const handler = handlers.openBackgroundTab;
+    expect(handler).toBeDefined();
+
+    const tabsCreateMock = mock(async () => ({ id: 99 }));
+    (chrome.tabs as Record<string, unknown>).create = tabsCreateMock;
+
+    await handler!({ data: { url: 'not-a-url' } });
+
+    expect(tabsCreateMock).not.toHaveBeenCalled();
+  });
+
   it('getTokenUsage filters records for selected period', async () => {
     const handler = handlers.getTokenUsage;
     expect(handler).toBeDefined();

@@ -56,7 +56,7 @@ function InsightCard({
   function handleClick() {
     clickedRef.current = true;
     reporter.reportClick(item);
-    window.location.href = item.url;
+    void sendMessage('openBackgroundTab', { url: item.url });
   }
 
   return (

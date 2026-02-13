@@ -163,6 +163,13 @@ describe('StreamConnection interface', () => {
   });
 });
 
+describe('openBackgroundTab protocol entry', () => {
+  it('ProtocolMap includes openBackgroundTab accepting { url: string }', () => {
+    const typed: Parameters<ProtocolMap['openBackgroundTab']>[0] = { url: 'https://example.com' };
+    expect(typed.url).toBe('https://example.com');
+  });
+});
+
 describe('RPC exports', () => {
   it('re-exports sendMessage and onMessage from contracts', async () => {
     const rpc = await import('./rpc.ts');

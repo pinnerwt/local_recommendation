@@ -186,7 +186,7 @@ const predictivePreloadModule: FeatureModule = {
 
     controller = createUpNextBubbleController({
       onNavigate: (url) => {
-        window.location.assign(url);
+        void sendMessage('openBackgroundTab', { url });
       },
       onDismiss: (prediction) => {
         const signal: UserSignal = {

@@ -342,6 +342,14 @@ export function registerMessageHandlers(
     return jobId;
   });
 
+  register('openBackgroundTab', async ({ data }) => {
+    const url = data.url?.trim();
+    if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
+      return;
+    }
+    await chrome.tabs.create({ url, active: false });
+  });
+
   register('getTokenUsage', async ({ data }) => {
     const usage = await deps.getTokenUsageRecords();
     const threshold = toPeriodThreshold(data.period, Date.now());

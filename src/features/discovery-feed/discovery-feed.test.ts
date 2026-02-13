@@ -245,6 +245,83 @@ describe('getPage', () => {
   });
 });
 
+describe('discoveryFeedFeature module lifecycle', () => {
+  const { discoveryFeedFeature } = require('./index.ts');
+
+  beforeEach(() => {
+    const savedDoc = globalThis.document;
+    (globalThis as Record<string, unknown>).document = { dispatchEvent: () => true };
+    discoveryFeedFeature.unmount();
+    (globalThis as Record<string, unknown>).document = savedDoc;
+  });
+
+  it('mount dispatches mount event on container', () => {
+    let mountFired = false;
+    const container = {
+      dispatchEvent: (event: { type: string }) => {
+        if (event.type === 'discovery-feed:mount') mountFired = true;
+        return true;
+      },
+    } as unknown as HTMLElement;
+
+    discoveryFeedFeature.mount(container);
+
+    expect(mountFired).toBe(true);
+  });
+
+  it('unmount dispatches unmount event after mount', () => {
+    let unmountFired = false;
+    const origDoc = globalThis.document;
+    (globalThis as Record<string, unknown>).document = {
+      dispatchEvent: (event: { type: string }) => {
+        if (event.type === 'discovery-feed:unmount') unmountFired = true;
+        return true;
+      },
+    };
+
+    const container = {
+      dispatchEvent: () => true,
+    } as unknown as HTMLElement;
+
+    discoveryFeedFeature.mount(container);
+    discoveryFeedFeature.unmount();
+
+    expect(unmountFired).toBe(true);
+    (globalThis as Record<string, unknown>).document = origDoc;
+  });
+
+  it('double mount is idempotent (no duplicate event)', () => {
+    let mountCount = 0;
+    const container = {
+      dispatchEvent: (event: { type: string }) => {
+        if (event.type === 'discovery-feed:mount') mountCount++;
+        return true;
+      },
+    } as unknown as HTMLElement;
+
+    discoveryFeedFeature.mount(container);
+    discoveryFeedFeature.mount(container);
+
+    expect(mountCount).toBe(1);
+  });
+
+  it('unmount on non-mounted module is a no-op', () => {
+    let unmountFired = false;
+    const origDoc = globalThis.document;
+    (globalThis as Record<string, unknown>).document = {
+      dispatchEvent: (event: { type: string }) => {
+        if (event.type === 'discovery-feed:unmount') unmountFired = true;
+        return true;
+      },
+    };
+
+    discoveryFeedFeature.unmount();
+
+    expect(unmountFired).toBe(false);
+    (globalThis as Record<string, unknown>).document = origDoc;
+  });
+});
+
 describe('FeedSignalReporter', () => {
   let deps: FeedSignalDeps;
   let reporter: FeedSignalReporter;
