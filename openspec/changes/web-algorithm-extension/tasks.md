@@ -86,14 +86,14 @@
 
 ## 10. Infrastructure: Recommendation Engine
 
-- [ ] 10.1 Write tests for Stage 1 candidate generation (in-network from history, out-of-network from embedding similarity, trending padding, 100-500 pool bounds)
-- [ ] 10.2 Implement `src/infra/recommendation/candidate-gen.ts` — query browsing history + bookmarks, filter by engagement signals, pad with trending
-- [ ] 10.3 Write tests for Stage 2 scoring (relevance cosine similarity, recency exponential decay 24h half-life, engagement prediction, batched LLM calls 10-20 per batch, checkpointing)
-- [ ] 10.4 Implement `src/infra/recommendation/scorer.ts` — multi-dimension scoring with batched LLM calls, checkpoint after each batch
-- [ ] 10.5 Write tests for Stage 3 filtering (diversity discount decay=0.5/floor=0.25, feedback fatigue 30-day recovery, explore/exploit 70/30 split, whitelist enforcement)
-- [ ] 10.6 Implement `src/infra/recommendation/filter.ts` — apply diversity, fatigue, explore/exploit balancing, domain filtering
-- [ ] 10.7 Write tests for pipeline orchestrator (3-stage sequencing, checkpointed resumption, end-to-end candidate→ranked list)
-- [ ] 10.8 Implement `src/infra/recommendation/pipeline.ts` — orchestrate stages 1→2→3, run as offscreen job with checkpointing
+- [x] 10.1 Write tests for Stage 1 candidate generation (in-network from history, out-of-network from embedding similarity, trending padding, 100-500 pool bounds)
+- [x] 10.2 Implement `src/infra/recommendation/candidate-gen.ts` — query browsing history + bookmarks, filter by engagement signals, pad with trending
+- [x] 10.3 Write tests for Stage 2 scoring (relevance cosine similarity, recency exponential decay 24h half-life, engagement prediction, batched LLM calls 10-20 per batch, checkpointing)
+- [x] 10.4 Implement `src/infra/recommendation/scorer.ts` — multi-dimension scoring with batched LLM calls, checkpoint after each batch
+- [x] 10.5 Write tests for Stage 3 filtering (diversity discount decay=0.5/floor=0.25, feedback fatigue 30-day recovery, explore/exploit 70/30 split, whitelist enforcement)
+- [x] 10.6 Implement `src/infra/recommendation/filter.ts` — apply diversity, fatigue, explore/exploit balancing, domain filtering
+- [x] 10.7 Write tests for pipeline orchestrator (3-stage sequencing, checkpointed resumption, end-to-end candidate→ranked list)
+- [x] 10.8 Implement `src/infra/recommendation/pipeline.ts` — orchestrate stages 1→2→3, run as offscreen job with checkpointing
 
 ## 11. Content Script Bootstrap
 

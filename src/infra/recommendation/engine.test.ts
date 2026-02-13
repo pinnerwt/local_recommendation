@@ -1,0 +1,604 @@
+import '../../test-utils/setup.ts';
+import { describe, it, expect, beforeEach, mock } from 'bun:test';
+import type { TopicVector } from './user-embedding.ts';
+import {
+  CandidateGenerator,
+  type Candidate,
+  type CandidateGenDeps,
+} from './candidate-gen.ts';
+import {
+  RecommendationScorer,
+  cosineSimilarity,
+  type ScoredCandidate,
+  type ScorerDeps,
+} from './scorer.ts';
+import {
+  RecommendationFilter,
+  type FilterDeps,
+} from './filter.ts';
+import {
+  RecommendationPipeline,
+  type PipelineDeps,
+} from './pipeline.ts';
+
+describe('CandidateGenerator', () => {
+  let deps: CandidateGenDeps;
+  let generator: CandidateGenerator;
+
+  beforeEach(() => {
+    deps = {
+      getRecentHistory: mock(async () => []),
+      getUserEmbedding: mock(async () => undefined as TopicVector | undefined),
+      getTrendingContent: mock(async () => []),
+    };
+    generator = new CandidateGenerator(deps);
+  });
+
+  it('builds in-network candidates from positive-engagement history', async () => {
+    deps.getRecentHistory = mock(async () => [
+      {
+        url: 'https://a.dev/post-1',
+        title: 'Post 1',
+        domain: 'a.dev',
+        topics: ['ts'],
+        dwellMs: 31_000,
+        scrollDepth: 60,
+        visitCount: 2,
+        lastVisit: Date.now(),
+      },
+    ]);
+    deps.getTrendingContent = mock(async () =>
+      Array.from({ length: 120 }, (_, i) => ({
+        url: `https://trend.dev/${i}`,
+        title: `Trend ${i}`,
+        domain: 'trend.dev',
+        topics: ['news'],
+      })),
+    );
+    generator = new CandidateGenerator(deps);
+
+    const result = await generator.generate();
+    const inNetwork = result.find((c) => c.url === 'https://a.dev/post-1');
+    expect(inNetwork).toBeDefined();
+    expect(inNetwork!.source).toBe('in-network');
+  });
+
+  it('filters out low-engagement history entries', async () => {
+    deps.getRecentHistory = mock(async () => [
+      {
+        url: 'https://a.dev/low-dwell',
+        title: 'Low Dwell',
+        domain: 'a.dev',
+        topics: ['ts'],
+        dwellMs: 10_000,
+        scrollDepth: 80,
+        visitCount: 1,
+        lastVisit: Date.now(),
+      },
+      {
+        url: 'https://a.dev/low-scroll',
+        title: 'Low Scroll',
+        domain: 'a.dev',
+        topics: ['ts'],
+        dwellMs: 50_000,
+        scrollDepth: 20,
+        visitCount: 1,
+        lastVisit: Date.now(),
+      },
+    ]);
+    deps.getTrendingContent = mock(async () =>
+      Array.from({ length: 120 }, (_, i) => ({
+        url: `https://trend.dev/${i}`,
+        title: `Trend ${i}`,
+        domain: 'trend.dev',
+        topics: ['news'],
+      })),
+    );
+    generator = new CandidateGenerator(deps);
+
+    const result = await generator.generate();
+    expect(result.some((c) => c.url === 'https://a.dev/low-dwell')).toBe(false);
+    expect(result.some((c) => c.url === 'https://a.dev/low-scroll')).toBe(false);
+  });
+
+  it('adds out-of-network candidates using embedding similarity', async () => {
+    deps.getRecentHistory = mock(async () => [
+      {
+        url: 'https://history.dev/1',
+        title: 'History',
+        domain: 'history.dev',
+        topics: ['typescript'],
+        dwellMs: 40_000,
+        scrollDepth: 90,
+        visitCount: 1,
+        lastVisit: Date.now(),
+      },
+    ]);
+    deps.getUserEmbedding = mock(async () => ({ typescript: 1, bun: 0.9 }));
+    deps.getTrendingContent = mock(async () => [
+      {
+        url: 'https://external.dev/good-fit',
+        title: 'Good fit',
+        domain: 'external.dev',
+        topics: ['typescript', 'bun'],
+      },
+      {
+        url: 'https://external.dev/bad-fit',
+        title: 'Bad fit',
+        domain: 'external.dev',
+        topics: ['gardening'],
+      },
+      ...Array.from({ length: 110 }, (_, i) => ({
+        url: `https://trend.dev/${i}`,
+        title: `Trend ${i}`,
+        domain: 'trend.dev',
+        topics: ['news'],
+      })),
+    ]);
+    generator = new CandidateGenerator(deps, { similarityThreshold: 0.4 });
+
+    const result = await generator.generate();
+    const outOfNetwork = result.find((c) => c.url === 'https://external.dev/good-fit');
+    expect(outOfNetwork).toBeDefined();
+    expect(outOfNetwork!.source).toBe('out-of-network');
+    expect(result.some((c) => c.url === 'https://external.dev/bad-fit' && c.source === 'out-of-network')).toBe(false);
+  });
+
+  it('pads with trending candidates when pool is below 100', async () => {
+    deps.getRecentHistory = mock(async () => []);
+    deps.getTrendingContent = mock(async () =>
+      Array.from({ length: 130 }, (_, i) => ({
+        url: `https://trend.dev/${i}`,
+        title: `Trend ${i}`,
+        domain: 'trend.dev',
+        topics: ['news'],
+      })),
+    );
+    generator = new CandidateGenerator(deps);
+
+    const result = await generator.generate();
+    expect(result.length).toBeGreaterThanOrEqual(100);
+    expect(result.some((c) => c.source === 'trending')).toBe(true);
+  });
+
+  it('caps candidate pool at 500', async () => {
+    deps.getRecentHistory = mock(async () =>
+      Array.from({ length: 400 }, (_, i) => ({
+        url: `https://history.dev/${i}`,
+        title: `History ${i}`,
+        domain: 'history.dev',
+        topics: ['ts'],
+        dwellMs: 45_000,
+        scrollDepth: 90,
+        visitCount: 1,
+        lastVisit: Date.now(),
+      })),
+    );
+    deps.getUserEmbedding = mock(async () => ({ ts: 1 }));
+    deps.getTrendingContent = mock(async () =>
+      Array.from({ length: 700 }, (_, i) => ({
+        url: `https://trend.dev/${i}`,
+        title: `Trend ${i}`,
+        domain: i % 2 === 0 ? 'trend.dev' : 'outside.dev',
+        topics: ['ts'],
+      })),
+    );
+    generator = new CandidateGenerator(deps, { similarityThreshold: 0.1 });
+
+    const result = await generator.generate();
+    expect(result.length).toBe(500);
+  });
+
+  it('ensures pool is at least 100 when enough trending exists', async () => {
+    deps.getRecentHistory = mock(async () => []);
+    deps.getTrendingContent = mock(async () =>
+      Array.from({ length: 100 }, (_, i) => ({
+        url: `https://trend.dev/${i}`,
+        title: `Trend ${i}`,
+        domain: 'trend.dev',
+        topics: ['news'],
+      })),
+    );
+    generator = new CandidateGenerator(deps);
+
+    const result = await generator.generate();
+    expect(result.length).toBe(100);
+  });
+});
+
+describe('RecommendationScorer', () => {
+  let deps: ScorerDeps;
+  let scorer: RecommendationScorer;
+
+  beforeEach(() => {
+    deps = {
+      getUserEmbedding: mock(async () => ({ typescript: 1 })),
+      batchLlmScore: mock(async (candidates: Candidate[]) => candidates.map(() => 0.5)),
+      checkpoint: mock(async () => {}),
+      getCheckpoint: mock(async () => undefined),
+    };
+    scorer = new RecommendationScorer(deps);
+  });
+
+  it('computes cosine similarity for known vectors', () => {
+    const value = cosineSimilarity(
+      { a: 1, b: 1 },
+      { a: 1, b: 0 },
+    );
+    expect(value).toBeCloseTo(Math.SQRT1_2, 5);
+  });
+
+  it('computes recency decay with 24h half-life', async () => {
+    const now = Date.now();
+    const candidates: Candidate[] = [
+      { url: 'https://a.com/now', title: 'now', domain: 'a.com', topics: ['typescript'], source: 'in-network', lastVisit: now, engagementScore: 0 },
+      { url: 'https://a.com/24h', title: '24h', domain: 'a.com', topics: ['typescript'], source: 'in-network', lastVisit: now - 24 * 60 * 60 * 1000, engagementScore: 0 },
+      { url: 'https://a.com/48h', title: '48h', domain: 'a.com', topics: ['typescript'], source: 'in-network', lastVisit: now - 48 * 60 * 60 * 1000, engagementScore: 0 },
+    ];
+
+    const scored = await scorer.score(candidates, { now, batchSize: 15 });
+    expect(scored[0]!.recencyScore).toBeCloseTo(1.0, 5);
+    expect(scored[1]!.recencyScore).toBeCloseTo(0.5, 2);
+    expect(scored[2]!.recencyScore).toBeCloseTo(0.25, 2);
+  });
+
+  it('normalizes engagement prediction from dwell time', async () => {
+    const candidates: Candidate[] = [
+      {
+        url: 'https://a.com/300s',
+        title: '300s',
+        domain: 'a.com',
+        topics: ['typescript'],
+        source: 'in-network',
+        engagementScore: 300_000,
+      },
+      {
+        url: 'https://a.com/150s',
+        title: '150s',
+        domain: 'a.com',
+        topics: ['typescript'],
+        source: 'in-network',
+        engagementScore: 150_000,
+      },
+    ];
+
+    const scored = await scorer.score(candidates, { batchSize: 15 });
+    expect(scored[0]!.engagementPrediction).toBeCloseTo(1.0, 5);
+    expect(scored[1]!.engagementPrediction).toBeCloseTo(0.5, 5);
+  });
+
+  it('batches LLM scoring calls', async () => {
+    const batchLlmScore = mock(async (cands: Candidate[]) => cands.map(() => 0.6));
+    deps.batchLlmScore = batchLlmScore;
+    scorer = new RecommendationScorer(deps);
+
+    const candidates: Candidate[] = Array.from({ length: 25 }, (_, i) => ({
+      url: `https://a.com/${i}`,
+      title: `${i}`,
+      domain: 'a.com',
+      topics: ['typescript'],
+      source: 'in-network',
+    }));
+
+    await scorer.score(candidates, { batchSize: 15 });
+    expect(batchLlmScore).toHaveBeenCalledTimes(2);
+    expect(batchLlmScore.mock.calls[0]![0]).toHaveLength(15);
+    expect(batchLlmScore.mock.calls[1]![0]).toHaveLength(10);
+  });
+
+  it('checkpoints after each completed batch', async () => {
+    const checkpoint = mock(async () => {});
+    deps.checkpoint = checkpoint;
+    scorer = new RecommendationScorer(deps);
+
+    const candidates: Candidate[] = Array.from({ length: 21 }, (_, i) => ({
+      url: `https://a.com/${i}`,
+      title: `${i}`,
+      domain: 'a.com',
+      topics: ['typescript'],
+      source: 'in-network',
+    }));
+
+    await scorer.score(candidates, { batchSize: 10 });
+    expect(checkpoint).toHaveBeenCalledTimes(3);
+  });
+
+  it('resumes from checkpoint and skips already-scored batches', async () => {
+    const resumeScored: ScoredCandidate[] = [
+      {
+        url: 'https://a.com/0',
+        title: '0',
+        domain: 'a.com',
+        topics: ['typescript'],
+        source: 'in-network' as const,
+        relevanceScore: 1,
+        recencyScore: 1,
+        engagementPrediction: 1,
+        llmScore: 0.8,
+        totalScore: 0.94,
+      },
+    ];
+
+    const getCheckpoint: ScorerDeps['getCheckpoint'] = async () => ({
+      batchIndex: 1,
+      scored: resumeScored,
+    });
+    deps.getCheckpoint = getCheckpoint;
+    const batchLlmScore = mock(async (cands: Candidate[]) => cands.map(() => 0.4));
+    deps.batchLlmScore = batchLlmScore;
+    scorer = new RecommendationScorer(deps);
+
+    const candidates: Candidate[] = Array.from({ length: 25 }, (_, i) => ({
+      url: `https://a.com/${i}`,
+      title: `${i}`,
+      domain: 'a.com',
+      topics: ['typescript'],
+      source: 'in-network',
+    }));
+
+    const result = await scorer.score(candidates, { batchSize: 10 });
+    expect(batchLlmScore).toHaveBeenCalledTimes(1);
+    expect(batchLlmScore.mock.calls[0]![0]).toHaveLength(5);
+    expect(result[0]!.url).toBe('https://a.com/0');
+  });
+
+  it('calculates weighted total score correctly', async () => {
+    deps.getUserEmbedding = mock(async () => ({ topic: 1 }));
+    deps.batchLlmScore = mock(async () => [0.7]);
+    scorer = new RecommendationScorer(deps);
+
+    const now = Date.now();
+    const candidates: Candidate[] = [
+      {
+        url: 'https://a.com/item',
+        title: 'Item',
+        domain: 'a.com',
+        topics: ['topic'],
+        source: 'in-network',
+        lastVisit: now,
+        engagementScore: 150_000,
+      },
+    ];
+
+    const result = await scorer.score(candidates, { now, batchSize: 15 });
+    expect(result[0]!.totalScore).toBeCloseTo(
+      0.3 * 1 + 0.2 * 1 + 0.2 * 0.5 + 0.3 * 0.7,
+      5,
+    );
+  });
+});
+
+describe('RecommendationFilter', () => {
+  let deps: FilterDeps;
+  let filter: RecommendationFilter;
+
+  beforeEach(() => {
+    deps = {
+      getWhitelistedDomains: mock(async () => ['known.dev']),
+      getFeedbackScores: mock(async () => ({})),
+    };
+    filter = new RecommendationFilter(deps);
+  });
+
+  function mkScored(
+    idx: number,
+    domain: string,
+    totalScore = 1,
+    topics: string[] = ['general'],
+  ): ScoredCandidate {
+    return {
+      url: `https://${domain}/p${idx}`,
+      title: `p${idx}`,
+      domain,
+      topics,
+      source: 'in-network',
+      relevanceScore: totalScore,
+      recencyScore: totalScore,
+      engagementPrediction: totalScore,
+      llmScore: totalScore,
+      totalScore,
+    };
+  }
+
+  it('applies diversity discount for repeated domains', async () => {
+    const input = [
+      mkScored(1, 'known.dev', 1),
+      mkScored(2, 'known.dev', 1),
+      mkScored(3, 'known.dev', 1),
+    ];
+    const result = await filter.apply(input, { limit: 3 });
+
+    expect(result[0]!.totalScore).toBeCloseTo(1.0, 5);
+    expect(result[1]!.totalScore).toBeCloseTo(0.5, 5);
+    expect(result[2]!.totalScore).toBeCloseTo(0.25, 5);
+  });
+
+  it('uses diversity floor for fourth and later domain repeats', async () => {
+    const input = [
+      mkScored(1, 'known.dev', 1),
+      mkScored(2, 'known.dev', 1),
+      mkScored(3, 'known.dev', 1),
+      mkScored(4, 'known.dev', 1),
+    ];
+    const result = await filter.apply(input, { limit: 4 });
+    expect(result[3]!.totalScore).toBeCloseTo(0.25, 5);
+  });
+
+  it('applies feedback fatigue penalty on negatively scored topics', async () => {
+    deps.getFeedbackScores = mock(async () => ({ burnout: -0.5 }));
+    filter = new RecommendationFilter(deps);
+
+    const [result] = await filter.apply([
+      mkScored(1, 'known.dev', 1, ['burnout']),
+    ], { limit: 1 });
+    expect(result!.totalScore).toBeLessThan(1);
+  });
+
+  it('maintains approx 70/30 familiar vs novel split', async () => {
+    deps.getWhitelistedDomains = mock(async () => ['known.dev']);
+    filter = new RecommendationFilter(deps);
+
+    const familiar = Array.from({ length: 10 }, (_, i) => mkScored(i, 'known.dev', 0.9));
+    const novel = Array.from({ length: 10 }, (_, i) => mkScored(i, `new${i}.dev`, 0.9));
+    const result = await filter.apply([...familiar, ...novel], { limit: 10 });
+    const familiarCount = result.filter((c) => c.domain === 'known.dev').length;
+    const novelCount = result.length - familiarCount;
+
+    expect(familiarCount).toBe(7);
+    expect(novelCount).toBe(3);
+  });
+
+  it('excludes explicitly blacklisted domains', async () => {
+    deps.getWhitelistedDomains = mock(async () => ['known.dev', '-blocked.dev']);
+    filter = new RecommendationFilter(deps);
+
+    const result = await filter.apply([
+      mkScored(1, 'blocked.dev', 1),
+      mkScored(2, 'known.dev', 0.8),
+    ], { limit: 10 });
+
+    expect(result.some((c) => c.domain === 'blocked.dev')).toBe(false);
+  });
+
+  it('allows unvisited domains for discovery', async () => {
+    deps.getWhitelistedDomains = mock(async () => ['known.dev']);
+    filter = new RecommendationFilter(deps);
+
+    const result = await filter.apply([
+      mkScored(1, 'fresh.dev', 0.8),
+      mkScored(2, 'known.dev', 0.9),
+    ], { limit: 10 });
+
+    expect(result.some((c) => c.domain === 'fresh.dev')).toBe(true);
+  });
+});
+
+describe('RecommendationPipeline', () => {
+  let deps: PipelineDeps;
+  let pipeline: RecommendationPipeline;
+
+  beforeEach(() => {
+    deps = {
+      candidateGen: { generate: mock(async () => []) },
+      scorer: { score: mock(async (_cands: Candidate[]) => []) },
+      filter: { apply: mock(async (_scored: ScoredCandidate[]) => []) },
+      saveCheckpoint: mock(async () => {}),
+      loadCheckpoint: mock(async () => undefined),
+    };
+    pipeline = new RecommendationPipeline(deps);
+  });
+
+  it('runs full pipeline generate -> score -> filter', async () => {
+    const candidates: Candidate[] = [{
+      url: 'https://a.dev/1',
+      title: '1',
+      domain: 'a.dev',
+      topics: ['ts'],
+      source: 'in-network',
+    }];
+    const scored: ScoredCandidate[] = [{
+      ...candidates[0]!,
+      relevanceScore: 1,
+      recencyScore: 1,
+      engagementPrediction: 1,
+      llmScore: 1,
+      totalScore: 1,
+    }];
+    deps.candidateGen.generate = mock(async () => candidates);
+    deps.scorer.score = mock(async () => scored);
+    deps.filter.apply = mock(async () => scored);
+    pipeline = new RecommendationPipeline(deps);
+
+    const result = await pipeline.run();
+    expect(result).toEqual(scored);
+  });
+
+  it('saves checkpoint after stage 1 and stage 2', async () => {
+    const candidates: Candidate[] = [{
+      url: 'https://a.dev/1',
+      title: '1',
+      domain: 'a.dev',
+      topics: ['ts'],
+      source: 'in-network',
+    }];
+    const scored: ScoredCandidate[] = [{
+      ...candidates[0]!,
+      relevanceScore: 1,
+      recencyScore: 1,
+      engagementPrediction: 1,
+      llmScore: 1,
+      totalScore: 1,
+    }];
+    deps.candidateGen.generate = mock(async () => candidates);
+    deps.scorer.score = mock(async () => scored);
+    deps.filter.apply = mock(async () => scored);
+    const stageLog: string[] = [];
+    const saveCheckpoint: PipelineDeps['saveCheckpoint'] = async (stage: string, _data: unknown) => {
+      stageLog.push(stage);
+    };
+    deps.saveCheckpoint = saveCheckpoint;
+    pipeline = new RecommendationPipeline(deps);
+
+    await pipeline.run();
+    expect(stageLog).toEqual(['stage1', 'stage2']);
+  });
+
+  it('resumes from stage1 checkpoint and skips generation', async () => {
+    const candidates: Candidate[] = [{
+      url: 'https://a.dev/1',
+      title: '1',
+      domain: 'a.dev',
+      topics: ['ts'],
+      source: 'in-network',
+    }];
+    const scored: ScoredCandidate[] = [{
+      ...candidates[0]!,
+      relevanceScore: 1,
+      recencyScore: 1,
+      engagementPrediction: 1,
+      llmScore: 1,
+      totalScore: 1,
+    }];
+
+    deps.loadCheckpoint = mock(async () => ({ stage: 'stage1', data: candidates }));
+    deps.scorer.score = mock(async () => scored);
+    deps.filter.apply = mock(async () => scored);
+    pipeline = new RecommendationPipeline(deps);
+
+    await pipeline.run();
+    expect(deps.candidateGen.generate).toHaveBeenCalledTimes(0);
+  });
+
+  it('resumes from stage2 checkpoint and skips generation and scoring', async () => {
+    const scored: ScoredCandidate[] = [{
+      url: 'https://a.dev/1',
+      title: '1',
+      domain: 'a.dev',
+      topics: ['ts'],
+      source: 'in-network',
+      relevanceScore: 1,
+      recencyScore: 1,
+      engagementPrediction: 1,
+      llmScore: 1,
+      totalScore: 1,
+    }];
+
+    deps.loadCheckpoint = mock(async () => ({ stage: 'stage2', data: scored }));
+    deps.filter.apply = mock(async () => scored);
+    pipeline = new RecommendationPipeline(deps);
+
+    await pipeline.run();
+    expect(deps.candidateGen.generate).toHaveBeenCalledTimes(0);
+    expect(deps.scorer.score).toHaveBeenCalledTimes(0);
+  });
+
+  it('returns empty array when candidate generation returns empty', async () => {
+    deps.candidateGen.generate = mock(async () => []);
+    pipeline = new RecommendationPipeline(deps);
+
+    const result = await pipeline.run();
+    expect(result).toEqual([]);
+    expect(deps.scorer.score).toHaveBeenCalledTimes(0);
+    expect(deps.filter.apply).toHaveBeenCalledTimes(0);
+  });
+});
