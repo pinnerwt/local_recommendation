@@ -7,6 +7,26 @@ import { scoreLinks, type ScoringDeps } from './scoring.ts';
 const INTENT_BADGE_ATTR = 'data-intent-badge';
 
 const cache = new Map<string, { score: number; reason: string }>();
+let cachedTopics: string[] | null = null;
+
+const STOPWORDS = new Set([
+  'the',
+  'this',
+  'that',
+  'with',
+  'from',
+  'have',
+  'about',
+  'your',
+  'into',
+  'there',
+  'their',
+  'were',
+  'which',
+  'would',
+  'could',
+  'should',
+]);
 
 const BADGE_HEX_BY_COLOR: Record<BadgeColor, string> = {
   green: '#22c55e',
@@ -37,14 +57,41 @@ function toScoringLinks(anchors: HTMLAnchorElement[]): Array<{ url: string; text
   }));
 }
 
+function extractTopicsFromText(text: string): string[] {
+  const tokens = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((token) => token.length > 2 && !STOPWORDS.has(token));
+
+  const frequencies = new Map<string, number>();
+  for (const token of tokens) {
+    frequencies.set(token, (frequencies.get(token) ?? 0) + 1);
+  }
+
+  return [...frequencies.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([token]) => token);
+}
+
 async function batchScore(
   links: Array<{ url: string; text: string }>,
 ): Promise<Array<{ url: string; score: number; reason: string }>> {
+  if (!cachedTopics) {
+    cachedTopics = extractTopicsFromText(document.body?.textContent ?? '');
+  }
+
+  const topicContext =
+    cachedTopics.length > 0
+      ? `Score each link's relevance to the user's current research interests: ${cachedTopics.join(', ')}.`
+      : "Score each link's general relevance to the page content.";
+
   const response = await sendMessage('requestCompletion', {
     messages: [
       {
         role: 'system',
-        content: 'Score link relevance...',
+        content: `${topicContext} Return a JSON array where each element has {url, score (0-1), reason}.`,
       },
       {
         role: 'user',
@@ -142,6 +189,7 @@ const intentLabelingModule: FeatureModule = {
       badge.remove();
     }
     cache.clear();
+    cachedTopics = null;
   },
 };
 

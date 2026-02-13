@@ -2,6 +2,14 @@ import type { FeatureModule } from '../../infra/ui/feature-registry.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
 import type { UserSignal } from '../../infra/messaging/contracts.ts';
 import {
+  Predictor,
+  type PredictionContext,
+} from './predictor.ts';
+import {
+  PreSummarizer,
+  type PreSummary,
+} from './pre-summarizer.ts';
+import {
   createUpNextBubbleController,
   type UpNextBubbleController,
 } from './up-next-bubble.ts';
@@ -10,6 +18,9 @@ const BUBBLE_ATTR = 'data-predictive-preload-bubble';
 
 let bubbleElement: HTMLDivElement | null = null;
 let controller: UpNextBubbleController | null = null;
+let predictor: Predictor | null = null;
+let preSummarizer: PreSummarizer | null = null;
+const summaryCache = new Map<string, PreSummary>();
 
 function toDomain(url: string): string {
   try {
@@ -17,6 +28,35 @@ function toDomain(url: string): string {
   } catch {
     return '';
   }
+}
+
+function extractOutgoingLinks(): Array<{ url: string; text: string }> {
+  return [...document.querySelectorAll('a[href]')]
+    .filter((a): a is HTMLAnchorElement => a instanceof HTMLAnchorElement)
+    .map((a) => ({
+      url: a.href,
+      text: (a.textContent ?? '').trim(),
+    }))
+    .filter((link) => link.url.startsWith('http'));
+}
+
+function extractPageTopics(): string[] {
+  const text = document.body?.textContent ?? '';
+  const tokens = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((token) => token.length > 2);
+
+  const frequencies = new Map<string, number>();
+  for (const token of tokens) {
+    frequencies.set(token, (frequencies.get(token) ?? 0) + 1);
+  }
+
+  return [...frequencies.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([token]) => token);
 }
 
 function createBubbleElement(container: HTMLElement): HTMLDivElement {
@@ -102,6 +142,40 @@ function renderBubble(element: HTMLDivElement): void {
   if (summary) summary.textContent = state.summary;
 }
 
+async function initialize(): Promise<void> {
+  if (!predictor || !preSummarizer || !controller || !bubbleElement) {
+    return;
+  }
+
+  try {
+    const context: PredictionContext = {
+      currentUrl: window.location.href,
+      currentTitle: document.title,
+      outgoingLinks: extractOutgoingLinks(),
+      pageTopics: extractPageTopics(),
+    };
+
+    const predictions = await predictor.predict(context);
+    if (predictions.length === 0) {
+      return;
+    }
+
+    const summaries = await preSummarizer.preSummarize(predictions);
+    if (summaries.length === 0) {
+      return;
+    }
+
+    const topPrediction = predictions[0];
+    const topSummary = summaries[0];
+    if (!topPrediction || !topSummary) {
+      return;
+    }
+
+    controller.show(topPrediction, topSummary.summary);
+    renderBubble(bubbleElement);
+  } catch {}
+}
+
 const predictivePreloadModule: FeatureModule = {
   id: 'predictive-preload',
   shouldActivate: () => true,
@@ -128,11 +202,89 @@ const predictivePreloadModule: FeatureModule = {
 
     bubbleElement = createBubbleElement(container);
     renderBubble(bubbleElement);
+
+    predictor = new Predictor({
+      llmPredict: async (context) => {
+        const response = await sendMessage('requestCompletion', {
+          messages: [
+            {
+              role: 'system',
+              content:
+                'You are a browsing prediction engine. Given the current page context, predict 1-3 pages the user is likely to visit next. Return JSON: [{url, title, confidence}]',
+            },
+            {
+              role: 'user',
+              content: JSON.stringify({
+                url: context.currentUrl,
+                title: context.currentTitle,
+                links: context.outgoingLinks.slice(0, 20),
+                topics: context.pageTopics,
+              }),
+            },
+          ],
+          featureId: 'predictive-preload',
+        });
+
+        try {
+          const parsed = JSON.parse(response) as unknown;
+          if (!Array.isArray(parsed)) {
+            return [];
+          }
+          return parsed.flatMap((item) => {
+            if (
+              typeof item === 'object' &&
+              item !== null &&
+              'url' in item &&
+              'title' in item &&
+              'confidence' in item &&
+              typeof item.url === 'string' &&
+              typeof item.title === 'string' &&
+              typeof item.confidence === 'number'
+            ) {
+              return [{ url: item.url, title: item.title, confidence: item.confidence }];
+            }
+            return [];
+          });
+        } catch {
+          return [];
+        }
+      },
+      getHistory: async () => [],
+    });
+
+    preSummarizer = new PreSummarizer({
+      fetchAndExtract: async (url) => {
+        return sendMessage('requestCompletion', {
+          messages: [
+            {
+              role: 'system',
+              content:
+                'Provide a brief 2-sentence summary of what a user would find at this URL based on its title and URL pattern.',
+            },
+            {
+              role: 'user',
+              content: url,
+            },
+          ],
+          featureId: 'predictive-preload',
+        });
+      },
+      llmSummarize: async (content, _url) => content,
+      cacheGet: async (url) => summaryCache.get(url),
+      cachePut: async (summary) => {
+        summaryCache.set(summary.url, summary);
+      },
+    });
+
+    void initialize();
   },
   unmount: () => {
     bubbleElement?.remove();
     bubbleElement = null;
     controller = null;
+    predictor = null;
+    preSummarizer = null;
+    summaryCache.clear();
   },
 };
 

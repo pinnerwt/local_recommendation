@@ -1,5 +1,6 @@
 import '../../test-utils/setup.ts';
 import { describe, it, expect, beforeEach, mock } from 'bun:test';
+import { parseHTML } from 'linkedom';
 import {
   ToneProfiler,
   type ToneProfile,
@@ -14,7 +15,35 @@ import {
   type ReplyGeneratorDeps,
   type PlatformLimits,
 } from './reply-generator.ts';
-import autoInteractionsModule from './index.ts';
+
+const sendMessageMock = mock(async () => 'Generated reply');
+mock.module('../../infra/messaging/rpc.ts', () => ({
+  sendMessage: sendMessageMock,
+}));
+
+function installDom(html: string, url: string): Document {
+  const { window } = parseHTML(`<!doctype html><html><body>${html}</body></html>`);
+  Object.assign(globalThis, {
+    window,
+    document: window.document,
+    Node: window.Node,
+    Element: window.Element,
+    HTMLElement: window.HTMLElement,
+    HTMLTextAreaElement: window.HTMLTextAreaElement,
+  });
+  Object.defineProperty(window, 'location', {
+    value: { href: url },
+    configurable: true,
+  });
+  return window.document;
+}
+
+async function flushMicrotasks(turns = 4): Promise<void> {
+  for (let i = 0; i < turns; i += 1) {
+    await Promise.resolve();
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 describe('ToneProfiler', () => {
   let llmAnalyzeTone: ReturnType<typeof mock>;
@@ -256,6 +285,21 @@ describe('ReplyGenerator', () => {
 });
 
 describe('auto-interactions module wiring', () => {
+  let autoInteractionsModule: (typeof import('./index.ts'))['default'];
+  let extractThreadContext: typeof import('./index.ts').extractThreadContext;
+  let findCommentInput: typeof import('./index.ts').findCommentInput;
+
+  beforeEach(async () => {
+    sendMessageMock.mockReset();
+    sendMessageMock.mockResolvedValue('Generated reply');
+
+    const module = await import('./index.ts');
+    autoInteractionsModule = module.default;
+    extractThreadContext = module.extractThreadContext;
+    findCommentInput = module.findCommentInput;
+    autoInteractionsModule.unmount();
+  });
+
   it('activates on supported social platform domains', () => {
     expect(
       autoInteractionsModule.shouldActivate(
@@ -289,5 +333,112 @@ describe('auto-interactions module wiring', () => {
         domain: 'invalid',
       }),
     ).toBe(false);
+  });
+
+  it('extractThreadContext returns concatenated GitHub comment text', () => {
+    installDom(
+      `<div class="timeline-comment"><div class="comment-body">First note</div></div>
+       <div class="timeline-comment"><div class="comment-body">Second note</div></div>`,
+      'https://github.com/openai/openai/pull/1',
+    );
+
+    const context = extractThreadContext('github.com');
+
+    expect(context).toBe('First note\n\nSecond note');
+  });
+
+  it('extractThreadContext returns LinkedIn feed description text', () => {
+    installDom(
+      `<article class="feed-shared-update-v2__description">LinkedIn text one</article>
+       <article class="feed-shared-update-v2__description">LinkedIn text two</article>`,
+      'https://www.linkedin.com/feed/',
+    );
+
+    const context = extractThreadContext('linkedin.com');
+
+    expect(context).toBe('LinkedIn text one\n\nLinkedIn text two');
+  });
+
+  it('findCommentInput returns matching input element', () => {
+    installDom(
+      '<textarea name="comment[body]"></textarea>',
+      'https://github.com/openai/openai/issues/5',
+    );
+
+    const input = findCommentInput('textarea[name="comment[body]"]');
+
+    expect(input).toBeInstanceOf(HTMLTextAreaElement);
+  });
+
+  it('click handler refreshes profile, generates reply, and inserts into input', async () => {
+    installDom(
+      `
+      <div id="container"></div>
+      <div class="timeline-comment"><div class="comment-body">Need update</div></div>
+      <textarea name="comment[body]"></textarea>
+      `,
+      'https://github.com/openai/openai/issues/10',
+    );
+
+    const refreshSpy = mock(async () => ({
+      formality: 'mixed' as const,
+      verbosity: 'mixed' as const,
+      sentiment: 'neutral' as const,
+      commonPhrases: [],
+    }));
+    const generateSpy = mock(async () => 'Drafted from click');
+
+    const originalRefresh = ToneProfiler.prototype.refresh;
+    const originalGenerate = ReplyGenerator.prototype.generate;
+    ToneProfiler.prototype.refresh = refreshSpy;
+    ReplyGenerator.prototype.generate = generateSpy;
+
+    try {
+      const container = document.getElementById('container') as HTMLDivElement;
+      autoInteractionsModule.mount(container);
+
+      const button = container.querySelector('button') as HTMLButtonElement;
+      button.click();
+      await flushMicrotasks();
+
+      const input = document.querySelector(
+        'textarea[name="comment[body]"]',
+      ) as HTMLTextAreaElement;
+      expect(refreshSpy).toHaveBeenCalledWith([]);
+      expect(generateSpy).toHaveBeenCalledTimes(1);
+      expect(input.value).toBe('Drafted from click');
+    } finally {
+      ToneProfiler.prototype.refresh = originalRefresh;
+      ReplyGenerator.prototype.generate = originalGenerate;
+    }
+  });
+
+  it('click handler does not insert when generate fails', async () => {
+    installDom(
+      `
+      <div id="container"></div>
+      <textarea name="comment[body]">existing text</textarea>
+      `,
+      'https://github.com/openai/openai/issues/11',
+    );
+
+    const originalGenerate = ReplyGenerator.prototype.generate;
+    ReplyGenerator.prototype.generate = mock(async () => '');
+
+    try {
+      const container = document.getElementById('container') as HTMLDivElement;
+      autoInteractionsModule.mount(container);
+
+      const button = container.querySelector('button') as HTMLButtonElement;
+      button.click();
+      await flushMicrotasks();
+
+      const input = document.querySelector(
+        'textarea[name="comment[body]"]',
+      ) as HTMLTextAreaElement;
+      expect(input.value).toBe('existing text');
+    } finally {
+      ReplyGenerator.prototype.generate = originalGenerate;
+    }
   });
 });

@@ -12,6 +12,17 @@ import {
   isDomainMuted,
 } from '../../infra/storage/state-store.ts';
 
+export async function applyBreathingLightToTabs(tabUrl: string): Promise<void> {
+  try {
+    const tabs = await chrome.tabs.query({ url: tabUrl });
+    for (const tab of tabs) {
+      if (tab.id) {
+        await chrome.tabs.sendMessage(tab.id, { type: 'enableBreathingLight' });
+      }
+    }
+  } catch {}
+}
+
 type OffscreenReason = chrome.offscreen.CreateParameters['reasons'][number];
 
 function toOffscreenReasons(reasons: string[]): OffscreenReason[] {
@@ -78,7 +89,7 @@ export default defineBackground(() => {
         .slice(0, 3)
         .map((item) => item.url);
     },
-    applyBreathingLight: async () => {},
+    applyBreathingLight: applyBreathingLightToTabs,
     isDomainMuted,
     getNow: () => Date.now(),
   });

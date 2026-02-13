@@ -4,6 +4,30 @@ import type { SignalReporter } from '../../infra/recommendation/signal-collector
 import { FeatureRegistry } from '../../infra/ui/feature-registry.ts';
 import { SignalCollector } from '../../infra/recommendation/signal-collector.ts';
 
+const sendMessageMock = mock(async () => ({
+  llm: { url: 'https://api.openai.com/v1', apiKey: 'sk-test', model: 'gpt-4o' },
+  breathingLightColor: '#4A90D9',
+  breathingLightEnabled: true,
+}));
+const enableBreathingLightMock = mock(() => {});
+const breathingLightCtorMock = mock((_color: string) => {});
+
+mock.module('../../infra/messaging/rpc.ts', () => ({
+  sendMessage: sendMessageMock,
+}));
+
+mock.module('../../infra/ui/breathing-light.ts', () => ({
+  BreathingLight: class {
+    constructor(_doc: Document, options: { color: string }) {
+      breathingLightCtorMock(options.color);
+    }
+
+    enable() {
+      enableBreathingLightMock();
+    }
+  },
+}));
+
 type BootstrapDeps = {
   isDomainWhitelisted: (domain: string) => Promise<boolean>;
   isDomainMuted: (domain: string) => Promise<boolean>;
@@ -27,16 +51,29 @@ let bootstrapContentScript: (deps: BootstrapDeps) => Promise<{
   registry?: FeatureRegistry;
   collector?: SignalCollector;
 }>;
+let registerBreathingLightListener: (() => void) | undefined;
 
 const loadModule = async () => {
   if (!bootstrapContentScript) {
-    ({ bootstrapContentScript } = await import('./index.tsx'));
+    const mod = await import('./index.tsx');
+    bootstrapContentScript = mod.bootstrapContentScript;
+    registerBreathingLightListener = (mod as Record<string, unknown>).registerBreathingLightListener as
+      | (() => void)
+      | undefined;
   }
 };
 
 describe('content bootstrap', () => {
   beforeEach(async () => {
     await loadModule();
+    sendMessageMock.mockReset();
+    sendMessageMock.mockResolvedValue({
+      llm: { url: 'https://api.openai.com/v1', apiKey: 'sk-test', model: 'gpt-4o' },
+      breathingLightColor: '#4A90D9',
+      breathingLightEnabled: true,
+    });
+    enableBreathingLightMock.mockReset();
+    breathingLightCtorMock.mockReset();
     Object.defineProperty(globalThis, 'document', {
       value: {} as Document,
       configurable: true,
@@ -186,5 +223,49 @@ describe('content bootstrap', () => {
       { url: 'https://example.com/path', domain: 'example.com' },
       mocks.toggles,
     );
+  });
+
+  it('enables breathing light when enableBreathingLight message is received', async () => {
+    let messageHandler:
+      | ((
+          message: unknown,
+          sender: chrome.runtime.MessageSender,
+          sendResponse: (response?: unknown) => void,
+        ) => unknown)
+      | undefined;
+    const addListener = mock(
+      (
+        handler: (
+          message: unknown,
+          sender: chrome.runtime.MessageSender,
+          sendResponse: (response?: unknown) => void,
+        ) => unknown,
+      ) => {
+        messageHandler = handler;
+      },
+    );
+    (globalThis as Record<string, unknown>).chrome = {
+      ...(globalThis as Record<string, unknown>).chrome as object,
+      runtime: {
+        ...chrome.runtime,
+        onMessage: {
+          addListener,
+          removeListener: () => {},
+          hasListener: () => false,
+        },
+      },
+    };
+
+    expect(registerBreathingLightListener).toBeDefined();
+    registerBreathingLightListener?.();
+    expect(addListener).toHaveBeenCalledTimes(1);
+
+    messageHandler?.({ type: 'enableBreathingLight' }, {} as chrome.runtime.MessageSender, () => {});
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(sendMessageMock).toHaveBeenCalledWith('getSettings');
+    expect(breathingLightCtorMock).toHaveBeenCalledWith('#4A90D9');
+    expect(enableBreathingLightMock).toHaveBeenCalledTimes(1);
   });
 });

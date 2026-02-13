@@ -1,5 +1,6 @@
 import '../../test-utils/setup.ts';
 import { describe, it, expect, beforeEach, mock } from 'bun:test';
+import { parseHTML } from 'linkedom';
 import {
   Predictor,
   type Prediction,
@@ -16,6 +17,12 @@ import {
   type BubbleDeps,
   type BubbleState,
 } from './up-next-bubble.ts';
+
+const sendMessageStub = mock(async (_type: string, _payload?: unknown) => '[]');
+
+mock.module('../../infra/messaging/rpc.ts', () => ({
+  sendMessage: sendMessageStub,
+}));
 
 describe('Predictor', () => {
   let deps: PredictorDeps;
@@ -288,5 +295,175 @@ describe('UpNextBubbleController', () => {
       summary: 'New page summary',
       dismissed: false,
     });
+  });
+});
+
+function installDom(html: string): void {
+  const { window } = parseHTML(`<!doctype html><html><head><title>Current Page</title></head><body>${html}</body></html>`);
+  Object.defineProperty(window, 'location', {
+    value: {
+      href: 'https://example.com/current',
+      assign: (_url: string) => {},
+    },
+    configurable: true,
+  });
+  Object.assign(globalThis, {
+    window,
+    document: window.document,
+    Node: window.Node,
+    Element: window.Element,
+    HTMLElement: window.HTMLElement,
+    HTMLAnchorElement: window.HTMLAnchorElement,
+  });
+}
+
+async function flushMicrotasks(turns = 4): Promise<void> {
+  for (let i = 0; i < turns; i += 1) {
+    await Promise.resolve();
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+describe('predictive-preload mount/unmount wiring', () => {
+  let moduleUnderTest: (typeof import('./index.ts'))['default'];
+  let container: HTMLDivElement;
+
+  beforeEach(async () => {
+    sendMessageStub.mockReset();
+    sendMessageStub.mockResolvedValue('[]');
+
+    installDom(`
+      <main>
+        <a href="https://example.com/next-1">Next one</a>
+        <a href="https://example.com/next-2">Next two</a>
+      </main>
+      <section>Productivity focus planning productivity ai roadmap planning</section>
+    `);
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+
+    ({ default: moduleUnderTest } = await import('./index.ts'));
+    moduleUnderTest.unmount();
+  });
+
+  it('mount runs prediction pipeline and shows up-next bubble', async () => {
+    sendMessageStub
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
+        ]),
+      )
+      .mockResolvedValueOnce('Two-sentence preview for next one.');
+
+    moduleUnderTest.mount(container);
+    await flushMicrotasks();
+
+    const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as
+      | HTMLDivElement
+      | null;
+    expect(bubble).not.toBeNull();
+    expect(bubble?.style.display).toBe('block');
+
+    const title = bubble?.querySelector('[data-role="up-next-title"]');
+    const summary = bubble?.querySelector('[data-role="up-next-summary"]');
+
+    expect(title?.textContent).toBe('Next one');
+    expect(summary?.textContent).toBe('Two-sentence preview for next one.');
+  });
+
+  it('wires LLM sendMessage dependencies with predictive-preload payloads', async () => {
+    sendMessageStub
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.88 },
+        ]),
+      )
+      .mockResolvedValueOnce('A short destination preview.');
+
+    moduleUnderTest.mount(container);
+    await flushMicrotasks();
+
+    expect(sendMessageStub).toHaveBeenCalledTimes(2);
+    expect(sendMessageStub).toHaveBeenNthCalledWith(
+      1,
+      'requestCompletion',
+      expect.objectContaining({ featureId: 'predictive-preload' }),
+    );
+    expect(sendMessageStub).toHaveBeenNthCalledWith(
+      2,
+      'requestCompletion',
+      expect.objectContaining({ featureId: 'predictive-preload' }),
+    );
+
+    const firstPayload = sendMessageStub.mock.calls[0]?.[1] as {
+      messages: Array<{ role: string; content: string }>;
+      featureId: string;
+    };
+    const firstUserMessage = firstPayload.messages.find((message) => message.role === 'user');
+    const firstUserContext = JSON.parse(firstUserMessage?.content ?? '{}') as {
+      url: string;
+      title: string;
+      links: Array<{ url: string; text: string }>;
+      topics: string[];
+    };
+    expect(firstUserContext.url).toBe(window.location.href);
+    expect(firstUserContext.title).toBe('Current Page');
+    expect(firstUserContext.links).toEqual([
+      { url: 'https://example.com/next-1', text: 'Next one' },
+      { url: 'https://example.com/next-2', text: 'Next two' },
+    ]);
+    expect(firstUserContext.topics.length).toBeGreaterThan(0);
+
+    const secondPayload = sendMessageStub.mock.calls[1]?.[1] as {
+      messages: Array<{ role: string; content: string }>;
+      featureId: string;
+    };
+    const secondUserMessage = secondPayload.messages.find((message) => message.role === 'user');
+    expect(secondUserMessage?.content).toBe('https://example.com/next-1');
+  });
+
+  it('silently catches pipeline errors and keeps page stable', async () => {
+    sendMessageStub.mockRejectedValueOnce(new Error('llm unavailable'));
+
+    expect(() => moduleUnderTest.mount(container)).not.toThrow();
+    await flushMicrotasks();
+
+    const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as
+      | HTMLDivElement
+      | null;
+    expect(bubble).not.toBeNull();
+    expect(bubble?.style.display).toBe('none');
+  });
+
+  it('unmount resets runtime refs by clearing cache for remount', async () => {
+    sendMessageStub
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.92 },
+        ]),
+      )
+      .mockResolvedValueOnce('First summary')
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.92 },
+        ]),
+      )
+      .mockResolvedValueOnce('Second summary');
+
+    moduleUnderTest.mount(container);
+    await flushMicrotasks();
+    moduleUnderTest.unmount();
+
+    moduleUnderTest.mount(container);
+    await flushMicrotasks();
+
+    const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as
+      | HTMLDivElement
+      | null;
+    const summary = bubble?.querySelector('[data-role="up-next-summary"]');
+
+    expect(sendMessageStub).toHaveBeenCalledTimes(4);
+    expect(summary?.textContent).toBe('Second summary');
   });
 });

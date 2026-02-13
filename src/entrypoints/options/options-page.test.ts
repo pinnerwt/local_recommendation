@@ -9,7 +9,7 @@ import {
 } from './section-config.ts';
 
 function createMockSendMessage() {
-  return mock(async (type: string, _data?: unknown): Promise<unknown> => {
+  return mock(async (type: string, data?: unknown): Promise<unknown> => {
     switch (type) {
       case 'getSettings':
         return {
@@ -30,6 +30,22 @@ function createMockSendMessage() {
         };
       case 'getWhitelistedDomains':
         return ['alpha.dev', 'beta.dev', 'zeta.dev'];
+      case 'getExtractionPlan': {
+        const domain = (data as { domain: string }).domain;
+        if (domain === 'zeta.dev') {
+          return null;
+        }
+        return {
+          version: 1,
+          domain,
+          selectors: { title: 'h1' },
+          transforms: [],
+          contentSelector: 'main',
+          stripSelectors: [],
+        };
+      }
+      case 'generateExtractionPlan':
+        return 'extraction-plan-job-1';
       case 'getTokenUsage':
         return [
           { featureId: 'web-summaries', inputTokens: 100, outputTokens: 200, timestamp: Date.now() },
@@ -184,6 +200,34 @@ describe('createSectionDeps', () => {
     expect(typeof deps.loadPlans).toBe('function');
     expect(typeof deps.savePlan).toBe('function');
     expect(typeof deps.deletePlan).toBe('function');
+  });
+
+  it('extraction-plans loadPlans fetches whitelisted domains then per-domain plans', async () => {
+    const deps = createSectionDeps('extraction-plans', mockSend);
+
+    const plans = await deps.loadPlans();
+
+    expect(plans.map((item) => item.domain)).toEqual(['alpha.dev', 'beta.dev']);
+    expect(mockSend).toHaveBeenCalledWith('getWhitelistedDomains');
+    expect(mockSend).toHaveBeenCalledWith('getExtractionPlan', { domain: 'alpha.dev' });
+    expect(mockSend).toHaveBeenCalledWith('getExtractionPlan', { domain: 'beta.dev' });
+    expect(mockSend).toHaveBeenCalledWith('getExtractionPlan', { domain: 'zeta.dev' });
+
+    const firstCall = (mockSend as unknown as ReturnType<typeof mock>).mock.calls[0] as
+      | unknown[]
+      | undefined;
+    expect(firstCall?.[0]).toBe('getWhitelistedDomains');
+  });
+
+  it('extraction-plans savePlan delegates to generateExtractionPlan', async () => {
+    const deps = createSectionDeps('extraction-plans', mockSend);
+
+    await deps.savePlan('alpha.dev', { version: 1, selectors: { title: 'h1' } });
+
+    expect(mockSend).toHaveBeenCalledWith('generateExtractionPlan', {
+      domain: 'alpha.dev',
+      html: JSON.stringify({ version: 1, selectors: { title: 'h1' } }),
+    });
   });
 
   it('creates token-usage deps that load by period', async () => {

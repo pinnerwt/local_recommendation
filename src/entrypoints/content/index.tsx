@@ -1,6 +1,7 @@
 import { sendMessage } from '../../infra/messaging/rpc.ts';
 import { mountShadowRoot } from '../../infra/ui/shadow-root.ts';
 import { FeatureRegistry } from '../../infra/ui/feature-registry.ts';
+import { BreathingLight } from '../../infra/ui/breathing-light.ts';
 import predictivePreload from '../../features/predictive-preload/index.ts';
 import webSummaries from '../../features/web-summaries/index.ts';
 import autoInteractions from '../../features/auto-interactions/index.ts';
@@ -32,6 +33,31 @@ export interface BootstrapResult {
   activated: boolean;
   registry?: FeatureRegistry;
   collector?: SignalCollector;
+}
+
+let breathingLightListenerRegistered = false;
+
+export function registerBreathingLightListener(): void {
+  if (breathingLightListenerRegistered) {
+    return;
+  }
+
+  breathingLightListenerRegistered = true;
+  chrome.runtime.onMessage.addListener((message, _sender, _sendResponse) => {
+    if (message?.type === 'enableBreathingLight') {
+      void (async () => {
+        const settings = await sendMessage('getSettings');
+        if (settings.breathingLightEnabled) {
+          const breathingLight = new BreathingLight(document, {
+            color: settings.breathingLightColor,
+          });
+          breathingLight.enable();
+        }
+      })();
+    }
+
+    return undefined;
+  });
 }
 
 export async function bootstrapContentScript(
@@ -78,6 +104,7 @@ export default defineContentScript({
   cssInjectionMode: 'ui',
 
   async main() {
+    registerBreathingLightListener();
     await bootstrapContentScript({
       isDomainWhitelisted: async (domain: string) =>
         sendMessage('isDomainWhitelisted', { domain }),

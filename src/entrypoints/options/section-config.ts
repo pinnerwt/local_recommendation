@@ -102,8 +102,24 @@ export function createSectionDeps(sectionId: SectionId, send: SendMessageFn): Se
       };
     case 'extraction-plans':
       return {
-        loadPlans: async () => [],
-        savePlan: async (_domain: string, _plan: object) => {},
+        loadPlans: async () => {
+          const domains = await send('getWhitelistedDomains');
+          const plans: Array<{ domain: string; plan: object; createdAt: number }> = [];
+          for (const domain of domains) {
+            try {
+              const plan = await send('getExtractionPlan', { domain });
+              if (plan) {
+                plans.push({ domain, plan: plan as object, createdAt: 0 });
+              }
+            } catch {
+              continue;
+            }
+          }
+          return plans;
+        },
+        savePlan: async (domain: string, plan: object) => {
+          await send('generateExtractionPlan', { domain, html: JSON.stringify(plan) });
+        },
         deletePlan: async (_domain: string) => {},
       };
     case 'token-usage':

@@ -9,6 +9,20 @@ import {
 } from '../../infra/storage/state-store.ts';
 import { extractDomain, handleIconClick, updateIconForTab } from './icon-toggle.ts';
 
+const defineBackgroundMock = <T>(factory: () => T): T => factory();
+(globalThis as Record<string, unknown>).defineBackground = defineBackgroundMock;
+
+let applyBreathingLightToTabs: ((tabUrl: string) => Promise<void>) | undefined;
+
+const loadBackgroundModule = async () => {
+  if (!applyBreathingLightToTabs) {
+    const mod = await import('./index.ts');
+    applyBreathingLightToTabs = (mod as Record<string, unknown>).applyBreathingLightToTabs as
+      | ((tabUrl: string) => Promise<void>)
+      | undefined;
+  }
+};
+
 describe('Domain whitelist CRUD via state-store', () => {
   it('domains are blacklisted by default', async () => {
     expect(await isDomainWhitelisted('example.com')).toBe(false);
@@ -154,5 +168,32 @@ describe('Mute functionality', () => {
     expect(await isDomainMuted('expire.com')).toBe(false);
 
     Date.now = originalNow;
+  });
+});
+
+describe('background breathing light wiring', () => {
+  beforeEach(async () => {
+    await loadBackgroundModule();
+  });
+
+  it('applyBreathingLight queries matching tabs and sends enable message', async () => {
+    const queryMock = mock(async () => [{ id: 11 }, { id: 22 }, { id: undefined }]);
+    const sendMessageMock = mock(async () => {});
+
+    (globalThis as Record<string, unknown>).chrome = {
+      ...(globalThis as Record<string, unknown>).chrome as object,
+      tabs: {
+        query: queryMock,
+        sendMessage: sendMessageMock,
+      },
+    };
+
+    expect(applyBreathingLightToTabs).toBeDefined();
+    await applyBreathingLightToTabs?.('https://example.com/*');
+
+    expect(queryMock).toHaveBeenCalledWith({ url: 'https://example.com/*' });
+    expect(sendMessageMock).toHaveBeenCalledTimes(2);
+    expect(sendMessageMock).toHaveBeenCalledWith(11, { type: 'enableBreathingLight' });
+    expect(sendMessageMock).toHaveBeenCalledWith(22, { type: 'enableBreathingLight' });
   });
 });

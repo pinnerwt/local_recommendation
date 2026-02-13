@@ -36,6 +36,10 @@ function installDom(html: string): Document {
     HTMLElement: window.HTMLElement,
     MutationObserver: window.MutationObserver,
   });
+  Object.defineProperty(window, 'location', {
+    value: { href: 'about:blank' },
+    configurable: true,
+  });
   return window.document;
 }
 

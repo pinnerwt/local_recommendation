@@ -1,8 +1,15 @@
 import '../../test-utils/setup.ts';
 import { describe, it, expect, beforeEach, mock } from 'bun:test';
+import { parseHTML } from 'linkedom';
 import { isLinkHeavyPage } from './page-detector.ts';
 import { getBadgeColor, getBadgeTooltip } from './badge-logic.ts';
 import { scoreLinks, type ScoringDeps } from './scoring.ts';
+
+const sendMessageMock = mock(async () => '[]');
+
+mock.module('../../infra/messaging/rpc.ts', () => ({
+  sendMessage: sendMessageMock,
+}));
 
 function makeLinks(count: number): Array<{ url: string; text: string }> {
   return Array.from({ length: count }, (_, index) => ({
@@ -150,5 +157,39 @@ describe('batched scoring', () => {
     expect(deps.batchScore).toHaveBeenCalledTimes(2);
     expect((deps.batchScore as ReturnType<typeof mock>).mock.calls[0]?.[0]).toHaveLength(15);
     expect((deps.batchScore as ReturnType<typeof mock>).mock.calls[1]?.[0]).toHaveLength(10);
+  });
+});
+
+describe('intent labeling prompt context', () => {
+  let intentLabelingModule: (typeof import('./index.ts'))['default'];
+
+  beforeEach(async () => {
+    if (!intentLabelingModule) {
+      ({ default: intentLabelingModule } = await import('./index.ts'));
+    }
+    sendMessageMock.mockReset();
+    sendMessageMock.mockResolvedValue('[]');
+    intentLabelingModule.unmount();
+  });
+
+  it('includes page topics in batchScore system prompt', async () => {
+    const { document, window } = parseHTML(`<!DOCTYPE html><html><body>
+      <main>
+        <p>astronomy telescope galaxy astronomy telescope stargazing</p>
+        ${Array.from({ length: 11 }, (_, i) => `<a href="https://example.com/${i + 1}">astronomy link ${i + 1}</a>`).join('')}
+      </main>
+    </body></html>`);
+    globalThis.document = document as unknown as Document;
+    globalThis.window = window as unknown as Window & typeof globalThis;
+
+    intentLabelingModule.mount(document.body as unknown as HTMLElement);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(sendMessageMock).toHaveBeenCalledWith('requestCompletion', expect.any(Object));
+    const firstCall = sendMessageMock.mock.calls[0] as unknown[] | undefined;
+    const call = firstCall?.[1] as { messages?: Array<{ role: string; content: string }> } | undefined;
+    const systemPrompt = call?.messages?.find((message) => message.role === 'system')?.content ?? '';
+    expect(systemPrompt).toContain('astronomy');
+    expect(systemPrompt).toContain('telescope');
   });
 });
