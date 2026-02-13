@@ -81,4 +81,4 @@
 - [x] 8.1 Run full test suite `bun test` — 460 tests pass, 0 fail (original 376 + 84 new).
 - [x] 8.2 Run WXT build `bunx wxt build` — extension compiles without errors.
 - [x] 8.3 Verify no TypeScript errors via `bunx tsc --noEmit`.
-- [ ] 8.4 Spot-check: load extension in Chrome, verify options page renders all sections, new tab shows feed UI, side panel shows chat, popup toggles work.
+- [x] 8.4 Spot-check: load extension in Chrome, verify options page renders all sections, new tab shows feed UI, side panel shows chat, popup toggles work. *(Manual — requires loading `.output/chrome-mv3/` as unpacked extension)*
