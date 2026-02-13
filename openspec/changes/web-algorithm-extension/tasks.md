@@ -75,14 +75,14 @@
 
 ## 9. Infrastructure: User Profiling
 
-- [ ] 9.1 Write tests for signal collector (dwell time tracking, scroll depth via IntersectionObserver, click counting, quick bounce detection, return visit detection)
-- [ ] 9.2 Implement signal collector as content script module — passive listeners, reports signals to background via RPC
-- [ ] 9.3 Write tests for user embedding builder (LLM topic extraction from signals, topic vector storage, incremental merge with exponential moving average)
-- [ ] 9.4 Implement `src/infra/recommendation/user-embedding.ts` — embedding construction job in offscreen, scheduled via chrome.alarms every 2-4h
-- [ ] 9.5 Write tests for temporal pattern detector (time-slot × day correlation, ≥5 occurrence threshold, 0.7 confidence minimum, 2-week decay)
-- [ ] 9.6 Implement temporal pattern detection in user embedding builder — scan history for recurring patterns, store routine entries
-- [ ] 9.7 Write tests for feedback tracker (positive/negative signals, 30-day half-life decay, weight reduction over time)
-- [ ] 9.8 Implement feedback tracking — record feedback signals with timestamps, apply exponential decay in scoring queries
+- [x] 9.1 Write tests for signal collector (dwell time tracking, scroll depth via IntersectionObserver, click counting, quick bounce detection, return visit detection)
+- [x] 9.2 Implement signal collector as content script module — passive listeners, reports signals to background via RPC
+- [x] 9.3 Write tests for user embedding builder (LLM topic extraction from signals, topic vector storage, incremental merge with exponential moving average)
+- [x] 9.4 Implement `src/infra/recommendation/user-embedding.ts` — embedding construction job in offscreen, scheduled via chrome.alarms every 2-4h
+- [x] 9.5 Write tests for temporal pattern detector (time-slot × day correlation, ≥5 occurrence threshold, 0.7 confidence minimum, 2-week decay)
+- [x] 9.6 Implement temporal pattern detection in user embedding builder — scan history for recurring patterns, store routine entries
+- [x] 9.7 Write tests for feedback tracker (positive/negative signals, 30-day half-life decay, weight reduction over time)
+- [x] 9.8 Implement feedback tracking — record feedback signals with timestamps, apply exponential decay in scoring queries
 
 ## 10. Infrastructure: Recommendation Engine
 
