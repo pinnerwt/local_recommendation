@@ -12,3 +12,5 @@ All the features should not steal the focus. New tabs should be opened in backen
 
 When it comes to LLM provider, use openAI-compatible API format with url, apikey, model in a setting pages.
 A setting page for configurations.
+
+The landing page is built with Next.js with three.js animation.

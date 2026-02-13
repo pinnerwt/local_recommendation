@@ -1,0 +1,91 @@
+.container {
+  max-width: 768px;
+  margin: 0 auto;
+  padding: 80px 24px;
+}
+
+.heading {
+  font-size: 32px;
+  margin-bottom: 8px;
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.effectiveDate {
+  color: var(--color-text-muted);
+  font-size: 14px;
+  margin-bottom: 40px;
+}
+
+.section {
+  margin-top: 40px;
+  margin-bottom: 24px;
+}
+
+.sectionHeading {
+  font-size: 22px;
+  margin-bottom: 16px;
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.subsectionHeading {
+  font-size: 18px;
+  margin-top: 24px;
+  margin-bottom: 12px;
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.paragraph {
+  font-size: 16px;
+  line-height: 1.7;
+  color: var(--color-text);
+  margin-bottom: 16px;
+}
+
+.list {
+  padding-left: 24px;
+  margin-bottom: 16px;
+}
+
+.listItem {
+  font-size: 16px;
+  line-height: 1.7;
+  color: var(--color-text);
+  margin-bottom: 8px;
+  list-style: disc;
+}
+
+.cta {
+  margin-top: 60px;
+  padding-top: 40px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  text-align: center;
+}
+
+.ctaHeading {
+  font-size: 24px;
+  margin-bottom: 24px;
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.ctaButton {
+  display: inline-block;
+  padding: 12px 32px;
+  background-color: var(--color-primary);
+  color: var(--color-bg);
+  text-decoration: none;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 16px;
+  transition: all 0.3s ease;
+  border: none;
+  cursor: pointer;
+}
+
+.ctaButton:hover {
+  opacity: 0.9;
+  transform: translateY(-2px);
+}

@@ -1,0 +1,44 @@
+.footer {
+  position: relative;
+  z-index: 1;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 40px 24px;
+}
+
+.inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.links {
+  display: flex;
+  gap: 24px;
+}
+
+.link {
+  color: var(--color-text-muted);
+  font-size: 14px;
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.link:hover {
+  color: var(--color-text);
+  opacity: 1;
+}
+
+.copyright {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 767px) {
+  .inner {
+    flex-direction: column;
+    text-align: center;
+  }
+}

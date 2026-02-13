@@ -5,3 +5,6 @@ dist/
 *.log
 .env
 .env.*
+landing_page/.next/
+landing_page/out/
+*.png
