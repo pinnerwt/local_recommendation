@@ -72,3 +72,11 @@ Instead of navigating menus, you simply "DM" your browser to handle multi-step d
     - Filter: It uses your "intent labels" to pick the juiciest, most "viral" scandals.
     - Synthesize: It drafts a script in your specific tone.
     - Integrate: It logs into your Notion (via API or session) and creates the entry.
+
+
+### 9. UI/UX
+Every domain are blacklist by default, only whitelisted once it is enabled.
+When a tab is opened by the extension, use breathing light effect around the tab. Color is configurable.
+One click the extension icon for able/disable the extension on certain domain.
+Able to mute for an hour.
+User can ask UI to generate a script to run for a domain. This will reduce significantly the token usage.
