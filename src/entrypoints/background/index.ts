@@ -2,6 +2,15 @@ import { registerMessageHandlers } from './handlers.ts';
 import { registerIconToggle } from './icon-toggle.ts';
 import { JobScheduler } from '../../infra/jobs/scheduler.ts';
 import { OffscreenManager } from '../../infra/offscreen/offscreen-manager.ts';
+import { TemporalPatternDetector } from '../../infra/recommendation/temporal-patterns.ts';
+import { WorkspacePreparer } from '../../features/temporal-routines/workspace-preparer.ts';
+import { DigitalConcierge } from '../../features/temporal-routines/concierge.ts';
+import {
+  getFeatureToggles,
+  getRecentHistory,
+  getTrendingContent,
+  isDomainMuted,
+} from '../../infra/storage/state-store.ts';
 
 type OffscreenReason = chrome.offscreen.CreateParameters['reasons'][number];
 
@@ -51,9 +60,63 @@ export default defineBackground(() => {
     hasDocument: async () => hasOffscreenDocument('/entrypoints/offscreen.html'),
   });
 
-  new JobScheduler({
+  const scheduler = new JobScheduler({
     ensure: () => offscreenManager.ensureCreated(),
     close: () => offscreenManager.destroy(),
+  });
+
+  const detector = new TemporalPatternDetector();
+  const preparer = new WorkspacePreparer({
+    openTab: async (url) => {
+      await chrome.tabs.create({ url });
+    },
+    getUrlsForTopics: async (topics) => {
+      const trending = await getTrendingContent();
+      const normalizedTopics = new Set(topics);
+      return trending
+        .filter((item) => item.topics.some((topic) => normalizedTopics.has(topic)))
+        .slice(0, 3)
+        .map((item) => item.url);
+    },
+    applyBreathingLight: async () => {},
+    isDomainMuted,
+    getNow: () => Date.now(),
+  });
+
+  const concierge = new DigitalConcierge({
+    sendNotification: async (title, message) => {
+      await chrome.notifications.create({
+        type: 'basic',
+        iconUrl: '/icon/48.png',
+        title,
+        message,
+      });
+    },
+    isRoutineNotificationEnabled: async () => {
+      const toggles = await getFeatureToggles();
+      return toggles['temporal-routines'];
+    },
+  });
+
+  void scheduler.schedule('temporal-check', { periodInMinutes: 30 });
+  scheduler.on('temporal-check', async () => {
+    const history = await getRecentHistory();
+    const events = history.map((entry) => ({
+      timestamp: entry.lastVisit,
+      topics: entry.topics,
+      domain: entry.domain,
+    }));
+    const patterns = detector.detect(events);
+
+    for (const pattern of patterns) {
+      const firstDomain = history.find((entry) =>
+        entry.topics.some((topic) => pattern.topics.includes(topic)))?.domain;
+      if (!firstDomain) {
+        continue;
+      }
+      await preparer.prepareForRoutine(pattern, firstDomain);
+      await concierge.morningBriefing(`${firstDomain}:${pattern.timeSlot}`);
+    }
   });
 
   registerMessageHandlers();

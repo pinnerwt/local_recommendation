@@ -1,24 +1,12 @@
 import type { FeatureModule } from '../../infra/ui/feature-registry.ts';
 
-let root: HTMLDivElement | null = null;
-
 const browserAgentModule: FeatureModule = {
   id: 'browser-agent',
   shouldActivate: () => true,
-  mount: (container) => {
-    if (root) {
-      return;
-    }
-
-    root = document.createElement('div');
-    root.setAttribute('data-feature', 'browser-agent');
-    root.textContent = 'Browser Agent Ready';
-    container.appendChild(root);
+  mount: () => {
+    /* UI lives in the side panel (sidepanel/App.tsx), not content script */
   },
-  unmount: () => {
-    root?.remove();
-    root = null;
-  },
+  unmount: () => {},
 };
 
 export default browserAgentModule;

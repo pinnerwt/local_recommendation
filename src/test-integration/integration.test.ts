@@ -1,5 +1,6 @@
 import '../test-utils/setup.ts';
 import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test';
+import { parseHTML } from 'linkedom';
 import type { LlmConfig } from '../infra/messaging/contracts.ts';
 import {
   getLlmConfig,
@@ -56,6 +57,8 @@ describe('integration flows', () => {
   beforeEach(async () => {
     await chrome.storage.local.clear();
     await chrome.storage.session.clear();
+    const { document: doc } = parseHTML('<!DOCTYPE html><html><body></body></html>');
+    (globalThis as Record<string, unknown>).document = doc;
   });
 
   afterEach(async () => {

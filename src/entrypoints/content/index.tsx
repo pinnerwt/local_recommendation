@@ -1,17 +1,18 @@
-import { sendMessage } from '../infra/messaging/rpc.ts';
-import { mountShadowRoot } from '../infra/ui/shadow-root.ts';
-import { FeatureRegistry } from '../infra/ui/feature-registry.ts';
-import predictivePreload from '../features/predictive-preload/index.ts';
-import webSummaries from '../features/web-summaries/index.ts';
-import autoInteractions from '../features/auto-interactions/index.ts';
-import contentFilter from '../features/content-filter/index.ts';
-import { discoveryFeedFeature } from '../features/discovery-feed/index.ts';
-import temporalRoutines from '../features/temporal-routines/index.ts';
-import intentLabeling from '../features/intent-labeling/index.ts';
+import { sendMessage } from '../../infra/messaging/rpc.ts';
+import { mountShadowRoot } from '../../infra/ui/shadow-root.ts';
+import { FeatureRegistry } from '../../infra/ui/feature-registry.ts';
+import predictivePreload from '../../features/predictive-preload/index.ts';
+import webSummaries from '../../features/web-summaries/index.ts';
+import autoInteractions from '../../features/auto-interactions/index.ts';
+import contentFilter from '../../features/content-filter/index.ts';
+import { discoveryFeedFeature } from '../../features/discovery-feed/index.ts';
+import temporalRoutines from '../../features/temporal-routines/index.ts';
+import intentLabeling from '../../features/intent-labeling/index.ts';
+import browserAgent from '../../features/browser-agent/index.ts';
 import {
   SignalCollector,
   type SignalReporter,
-} from '../infra/recommendation/signal-collector.ts';
+} from '../../infra/recommendation/signal-collector.ts';
 
 export interface BootstrapDeps {
   isDomainWhitelisted: (domain: string) => Promise<boolean>;
@@ -61,7 +62,7 @@ export async function bootstrapContentScript(
   registry.register(discoveryFeedFeature);
   registry.register(temporalRoutines);
   registry.register(intentLabeling);
-  // TODO(Group 21): Register browser-agent once src/features/browser-agent/index.ts exists.
+  registry.register(browserAgent);
 
   registry.activateAll(container, { url, domain }, toggles);
 

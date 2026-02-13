@@ -1,8 +1,8 @@
-import '../test-utils/setup.ts';
+import '../../test-utils/setup.ts';
 import { describe, it, expect, beforeEach, mock } from 'bun:test';
-import type { SignalReporter } from '../infra/recommendation/signal-collector.ts';
-import { FeatureRegistry } from '../infra/ui/feature-registry.ts';
-import { SignalCollector } from '../infra/recommendation/signal-collector.ts';
+import type { SignalReporter } from '../../infra/recommendation/signal-collector.ts';
+import { FeatureRegistry } from '../../infra/ui/feature-registry.ts';
+import { SignalCollector } from '../../infra/recommendation/signal-collector.ts';
 
 type BootstrapDeps = {
   isDomainWhitelisted: (domain: string) => Promise<boolean>;
@@ -30,7 +30,7 @@ let bootstrapContentScript: (deps: BootstrapDeps) => Promise<{
 
 const loadModule = async () => {
   if (!bootstrapContentScript) {
-    ({ bootstrapContentScript } = await import('./content.tsx'));
+    ({ bootstrapContentScript } = await import('./index.tsx'));
   }
 };
 

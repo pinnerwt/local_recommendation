@@ -5,8 +5,27 @@ import {
   breathingLightColor,
   breathingLightEnabled,
   muteUntil,
+  tokenUsageRecords,
+  extractionPlanCache,
+  userSignals,
+  recommendationHistory,
+  userEmbedding,
+  trendingContent,
+  feedbackScores,
+  recommendationCheckpoint,
+  scorerCheckpoint,
 } from './settings.ts';
-import type { LlmConfig, FeatureToggles, FeatureId } from '../messaging/contracts.ts';
+import type {
+  ExtractionPlan,
+  FeatureId,
+  FeatureToggles,
+  LlmConfig,
+  TokenUsage,
+  UserSignal,
+} from '../messaging/contracts.ts';
+import type { HistoryEntry, TrendingItem } from '../recommendation/candidate-gen.ts';
+import type { ScoredCandidate } from '../recommendation/scorer.ts';
+import type { TopicVector } from '../recommendation/user-embedding.ts';
 
 export async function getLlmConfig(): Promise<LlmConfig> {
   return llmConfig.getValue();
@@ -107,4 +126,96 @@ export function watchFeatureToggles(
       oldVal ?? ({} as FeatureToggles),
     );
   });
+}
+
+export async function appendTokenUsageRecord(usage: TokenUsage): Promise<void> {
+  const records = await tokenUsageRecords.getValue();
+  await tokenUsageRecords.setValue([...records, usage]);
+}
+
+export async function getTokenUsageRecords(): Promise<TokenUsage[]> {
+  return tokenUsageRecords.getValue();
+}
+
+export async function getCachedExtractionPlan(
+  domain: string,
+): Promise<ExtractionPlan | null> {
+  const cache = await extractionPlanCache.getValue();
+  return cache[domain] ?? null;
+}
+
+export async function setCachedExtractionPlan(
+  domain: string,
+  plan: ExtractionPlan,
+): Promise<void> {
+  const cache = await extractionPlanCache.getValue();
+  await extractionPlanCache.setValue({
+    ...cache,
+    [domain]: plan,
+  });
+}
+
+export async function appendUserSignal(signal: UserSignal): Promise<void> {
+  const signals = await userSignals.getValue();
+  await userSignals.setValue([...signals, signal]);
+}
+
+export async function getUserSignals(): Promise<UserSignal[]> {
+  return userSignals.getValue();
+}
+
+export async function getRecentHistory(): Promise<HistoryEntry[]> {
+  return recommendationHistory.getValue();
+}
+
+export async function setRecentHistory(history: HistoryEntry[]): Promise<void> {
+  await recommendationHistory.setValue(history);
+}
+
+export async function getUserEmbedding(): Promise<TopicVector | undefined> {
+  return userEmbedding.getValue();
+}
+
+export async function setUserEmbedding(vector: TopicVector): Promise<void> {
+  await userEmbedding.setValue(vector);
+}
+
+export async function getTrendingContent(): Promise<TrendingItem[]> {
+  return trendingContent.getValue();
+}
+
+export async function setTrendingContent(items: TrendingItem[]): Promise<void> {
+  await trendingContent.setValue(items);
+}
+
+export async function getFeedbackScores(): Promise<Record<string, number>> {
+  return feedbackScores.getValue();
+}
+
+export async function setFeedbackScores(scores: Record<string, number>): Promise<void> {
+  await feedbackScores.setValue(scores);
+}
+
+export async function getRecommendationCheckpoint(): Promise<
+  { stage: string; data: unknown } | undefined
+> {
+  return recommendationCheckpoint.getValue();
+}
+
+export async function setRecommendationCheckpoint(
+  checkpoint: { stage: string; data: unknown },
+): Promise<void> {
+  await recommendationCheckpoint.setValue(checkpoint);
+}
+
+export async function getScorerCheckpoint(): Promise<
+  { batchIndex: number; scored: ScoredCandidate[] } | undefined
+> {
+  return scorerCheckpoint.getValue();
+}
+
+export async function setScorerCheckpoint(
+  checkpoint: { batchIndex: number; scored: ScoredCandidate[] },
+): Promise<void> {
+  await scorerCheckpoint.setValue(checkpoint);
 }

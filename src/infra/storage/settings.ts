@@ -1,5 +1,14 @@
 import { storage } from 'wxt/utils/storage';
-import type { Settings, FeatureToggles, LlmConfig } from '../messaging/contracts.ts';
+import type {
+  ExtractionPlan,
+  FeatureToggles,
+  LlmConfig,
+  TokenUsage,
+  UserSignal,
+} from '../messaging/contracts.ts';
+import type { HistoryEntry, TrendingItem } from '../recommendation/candidate-gen.ts';
+import type { ScoredCandidate } from '../recommendation/scorer.ts';
+import type { TopicVector } from '../recommendation/user-embedding.ts';
 
 export const DEFAULT_LLM_CONFIG: LlmConfig = {
   url: '',
@@ -46,3 +55,50 @@ export const muteUntil = storage.defineItem<Record<string, number>>(
   'session:muteUntil',
   { fallback: {} },
 );
+
+export const tokenUsageRecords = storage.defineItem<TokenUsage[]>(
+  'local:tokenUsageRecords',
+  { fallback: [] },
+);
+
+export const extractionPlanCache = storage.defineItem<Record<string, ExtractionPlan>>(
+  'local:extractionPlanCache',
+  { fallback: {} },
+);
+
+export const userSignals = storage.defineItem<UserSignal[]>(
+  'local:userSignals',
+  { fallback: [] },
+);
+
+export const recommendationHistory = storage.defineItem<HistoryEntry[]>(
+  'local:recommendationHistory',
+  { fallback: [] },
+);
+
+export const userEmbedding = storage.defineItem<TopicVector | undefined>(
+  'local:userEmbedding',
+  { fallback: undefined },
+);
+
+export const trendingContent = storage.defineItem<TrendingItem[]>(
+  'local:trendingContent',
+  { fallback: [] },
+);
+
+export const feedbackScores = storage.defineItem<Record<string, number>>(
+  'local:feedbackScores',
+  { fallback: {} },
+);
+
+export const recommendationCheckpoint = storage.defineItem<
+  { stage: string; data: unknown } | undefined
+>('session:recommendationCheckpoint', {
+  fallback: undefined,
+});
+
+export const scorerCheckpoint = storage.defineItem<
+  { batchIndex: number; scored: ScoredCandidate[] } | undefined
+>('session:scorerCheckpoint', {
+  fallback: undefined,
+});
