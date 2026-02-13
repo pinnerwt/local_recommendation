@@ -5,8 +5,10 @@ import type { ColorPickerDeps } from './components/ColorPickerSection.ts';
 import type { ExtractionPlanDeps } from './components/ExtractionPlanSection.ts';
 import type { TokenUsageDeps } from './components/TokenUsageSection.ts';
 import type { ProtocolMap } from '../../infra/messaging/contracts.ts';
+import type { SubscriptionStatus } from '../../infra/subscription/types.ts';
 
 export type SectionId =
+  | 'subscription'
   | 'llm-config'
   | 'feature-toggles'
   | 'domain-whitelist'
@@ -15,6 +17,7 @@ export type SectionId =
   | 'token-usage';
 
 export const SECTION_DEFINITIONS: Array<{ id: SectionId; title: string }> = [
+  { id: 'subscription', title: 'Subscription' },
   { id: 'llm-config', title: 'LLM Configuration' },
   { id: 'feature-toggles', title: 'Feature Toggles' },
   { id: 'domain-whitelist', title: 'Domain Whitelist' },
@@ -22,6 +25,13 @@ export const SECTION_DEFINITIONS: Array<{ id: SectionId; title: string }> = [
   { id: 'extraction-plans', title: 'Extraction Plans' },
   { id: 'token-usage', title: 'Token Usage' },
 ];
+
+export interface SubscriptionDeps {
+  getSubscriptionStatus: () => Promise<SubscriptionStatus>;
+  getCheckoutUrl: (plan: 'monthly' | 'annual', email: string) => Promise<{ checkoutUrl: string }>;
+  getBillingPortalUrl: () => Promise<{ portalUrl: string }>;
+  openBackgroundTab: (url: string) => Promise<void>;
+}
 
 export const FEATURE_LABELS: Record<FeatureId, string> = {
   'predictive-preload': 'Predictive Preload',
@@ -42,6 +52,7 @@ type SendMessageFn = <K extends keyof ProtocolMap>(
 ) => Promise<ReturnType<ProtocolMap[K]>>;
 
 export type SectionDepsMap = {
+  subscription: SubscriptionDeps;
   'llm-config': LlmConfigDeps;
   'feature-toggles': FeatureTogglesDeps;
   'domain-whitelist': WhitelistDeps;
@@ -53,6 +64,14 @@ export type SectionDepsMap = {
 export function createSectionDeps<K extends SectionId>(sectionId: K, send: SendMessageFn): SectionDepsMap[K];
 export function createSectionDeps(sectionId: SectionId, send: SendMessageFn): SectionDepsMap[SectionId] {
   switch (sectionId) {
+    case 'subscription':
+      return {
+        getSubscriptionStatus: async () => send('getSubscriptionStatus'),
+        getCheckoutUrl: async (plan: 'monthly' | 'annual', email: string) =>
+          send('getCheckoutUrl', { plan, email }),
+        getBillingPortalUrl: async () => send('getBillingPortalUrl'),
+        openBackgroundTab: async (url: string) => send('openBackgroundTab', { url }),
+      };
     case 'llm-config':
       return {
         loadConfig: async () => {

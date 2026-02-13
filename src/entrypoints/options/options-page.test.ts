@@ -50,6 +50,23 @@ function createMockSendMessage() {
         return [
           { featureId: 'web-summaries', inputTokens: 100, outputTokens: 200, timestamp: Date.now() },
         ];
+      case 'getSubscriptionStatus':
+        return {
+          tier: 'free',
+          trial: false,
+          expiresAt: new Date('2026-12-31T00:00:00.000Z').toISOString(),
+          featuresEnabled: ['predictive-preload'],
+          lastValidated: Date.now(),
+          cachedAt: Date.now(),
+        };
+      case 'getCheckoutUrl':
+        return {
+          checkoutUrl: 'https://checkout.stripe.com/test',
+        };
+      case 'getBillingPortalUrl':
+        return {
+          portalUrl: 'https://billing.stripe.com/test',
+        };
       default:
         return undefined;
     }
@@ -57,8 +74,8 @@ function createMockSendMessage() {
 }
 
 describe('SECTION_DEFINITIONS', () => {
-  it('defines exactly 6 sections', () => {
-    expect(SECTION_DEFINITIONS).toHaveLength(6);
+  it('defines exactly 7 sections', () => {
+    expect(SECTION_DEFINITIONS).toHaveLength(7);
   });
 
   it('each section has id and title', () => {
@@ -73,6 +90,7 @@ describe('SECTION_DEFINITIONS', () => {
   it('includes all required sections in order', () => {
     const ids = SECTION_DEFINITIONS.map((s) => s.id);
     expect(ids).toEqual([
+      'subscription',
       'llm-config',
       'feature-toggles',
       'domain-whitelist',
@@ -84,6 +102,7 @@ describe('SECTION_DEFINITIONS', () => {
 
   it('section titles are human-readable', () => {
     const titles = SECTION_DEFINITIONS.map((s) => s.title);
+    expect(titles).toContain('Subscription');
     expect(titles).toContain('LLM Configuration');
     expect(titles).toContain('Feature Toggles');
     expect(titles).toContain('Domain Whitelist');
@@ -237,6 +256,20 @@ describe('createSectionDeps', () => {
     expect(result[0]?.featureId).toBe('web-summaries');
     expect(mockSend).toHaveBeenCalledWith('getTokenUsage', { period: 'today' });
   });
+
+  it('creates subscription deps that call subscription endpoints', async () => {
+    const deps = createSectionDeps('subscription', mockSend);
+
+    await deps.getSubscriptionStatus();
+    await deps.getCheckoutUrl('monthly', '');
+    await deps.getBillingPortalUrl();
+    await deps.openBackgroundTab('https://example.com');
+
+    expect(mockSend).toHaveBeenCalledWith('getSubscriptionStatus');
+    expect(mockSend).toHaveBeenCalledWith('getCheckoutUrl', { plan: 'monthly', email: '' });
+    expect(mockSend).toHaveBeenCalledWith('getBillingPortalUrl');
+    expect(mockSend).toHaveBeenCalledWith('openBackgroundTab', { url: 'https://example.com' });
+  });
 });
 
 describe('section collapsibility', () => {
@@ -247,6 +280,7 @@ describe('section collapsibility', () => {
 
   it('all section IDs are valid SectionId type values', () => {
     const validIds: SectionId[] = [
+      'subscription',
       'llm-config',
       'feature-toggles',
       'domain-whitelist',

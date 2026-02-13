@@ -34,7 +34,7 @@ const faqItems = [
   {
     question: 'Is it free?',
     answer:
-      'Yes, the Extension itself is completely free. You provide your own LLM API key and pay only for the API calls you make to your chosen provider. There are no subscription fees or hidden costs from This Is All You Need.',
+      'The extension offers a generous free tier with four core features: Predictive Navigation, Intent Labeling, Content Filter, and Auto-Interactions. Premium features — including Discovery Feed, Web Summaries, Browser Agent, and Temporal Routines — are available for $7/month or $49/year after a 14-day free trial. No credit card required to start. You always bring your own LLM API key.',
   },
   {
     question: 'How do I configure features?',
@@ -50,6 +50,21 @@ const faqItems = [
     question: 'How do I uninstall the Extension?',
     answer:
       'Right-click the Extension icon in your browser toolbar and select "Remove from Chrome" (or equivalent for your browser). Alternatively, go to chrome://extensions, find This Is All You Need, and click the "Remove" button. All your data is automatically deleted when you uninstall.',
+  },
+  {
+    question: 'What\'s included in the free trial?',
+    answer:
+      'The 14-day free trial gives you full access to all eight features — both free and premium. No credit card is required to start. When the trial ends, you\'ll keep access to the four free features, and premium features will be locked until you subscribe.',
+  },
+  {
+    question: 'How do I cancel my subscription?',
+    answer:
+      'You can cancel anytime from the extension settings page. Click "Manage Subscription" to open the Stripe billing portal, where you can cancel, change plans, or update payment details. After cancellation, you\'ll keep premium access until the end of your current billing period.',
+  },
+  {
+    question: 'What happens when my trial expires?',
+    answer:
+      'When your 14-day trial ends, you\'ll automatically switch to the free tier. The four free features (Predictive Navigation, Intent Labeling, Content Filter, Auto-Interactions) continue working. Premium features (Discovery Feed, Web Summaries, Browser Agent, Temporal Routines) will show a lock icon in settings until you subscribe.',
   },
 ];
 

@@ -1,5 +1,6 @@
 import { FeatureShowcase } from "./components/FeatureShowcase";
 import { HowItWorks } from "./components/HowItWorks";
+import { PricingSection } from "./components/PricingSection";
 import { CtaSection } from "./components/CtaSection";
 import styles from "./page.module.css";
 
@@ -29,6 +30,7 @@ export default function Home() {
 
       <FeatureShowcase />
       <HowItWorks />
+      <PricingSection />
       <CtaSection />
     </>
   );

@@ -32,11 +32,27 @@
 }
 
 .card {
+  position: relative;
   background: transparent;
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 12px;
   padding: 32px 28px;
   transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.proBadge {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  background: var(--color-primary);
+  color: var(--color-bg);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 3px 8px;
+  border-radius: 6px;
+  text-transform: uppercase;
+  line-height: 1.2;
 }
 
 .card:hover {

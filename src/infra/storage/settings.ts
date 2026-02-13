@@ -102,3 +102,7 @@ export const scorerCheckpoint = storage.defineItem<
 >('session:scorerCheckpoint', {
   fallback: undefined,
 });
+
+export const backendUrl = storage.defineItem<string>('local:backendUrl', {
+  fallback: 'https://api.thisisallyouneed.app',
+});

@@ -26,6 +26,9 @@ import {
   aggregateUsage,
   type TokenUsageEntry,
 } from './components/TokenUsageSection.ts';
+import { PREMIUM_FEATURES } from '../../infra/subscription/constants.ts';
+import type { SubscriptionStatus } from '../../infra/subscription/types.ts';
+import { SubscriptionSectionUI } from './sections/SubscriptionSection.tsx';
 import {
   SECTION_DEFINITIONS,
   FEATURE_LABELS,
@@ -178,37 +181,56 @@ function FeatureTogglesUI() {
     createFeatureTogglesSection(createSectionDeps('feature-toggles', sendMessage)),
   );
   const [toggles, setToggles] = useState<Record<FeatureId, boolean>>(controllerRef.current.getToggles());
+  const [subscriptionStatus, setSubscriptionStatus] = useState<SubscriptionStatus | null>(null);
 
   useEffect(() => {
-    void controllerRef.current.load().then(setToggles);
+    void (async () => {
+      const [loadedToggles, status] = await Promise.all([
+        controllerRef.current.load(),
+        sendMessage('getSubscriptionStatus'),
+      ]);
+      setToggles(loadedToggles);
+      setSubscriptionStatus(status);
+    })();
   }, []);
 
   return (
     <div style={styles.fieldGroup}>
-      {ALL_FEATURES.map((feature) => (
-        <div key={feature.id} style={styles.toggleRow}>
-          <span style={styles.toggleLabel}>{FEATURE_LABELS[feature.id]}</span>
-          <button
-            type="button"
-            onClick={async () => {
-              const next = !toggles[feature.id];
-              await controllerRef.current.toggle(feature.id, next);
-              setToggles(controllerRef.current.getToggles());
-            }}
-            style={{
-              ...styles.toggle,
-              backgroundColor: toggles[feature.id] ? '#3b82f6' : '#9ca3af',
-            }}
-          >
-            <span
-              style={{
-                ...styles.toggleKnob,
-                transform: toggles[feature.id] ? 'translateX(18px)' : 'translateX(2px)',
+      {ALL_FEATURES.map((feature) => {
+        const isPremiumFeature = (PREMIUM_FEATURES as readonly string[]).includes(feature.id);
+        const isLocked = isPremiumFeature && subscriptionStatus?.tier === 'free';
+
+        return (
+          <div key={feature.id} style={styles.toggleRow}>
+            <span style={{ ...styles.toggleLabel, color: isLocked ? '#9ca3af' : '#374151' }}>
+              {FEATURE_LABELS[feature.id]} {isLocked ? '🔒' : ''}
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                if (isLocked) return;
+                const next = !toggles[feature.id];
+                await controllerRef.current.toggle(feature.id, next);
+                setToggles(controllerRef.current.getToggles());
               }}
-            />
-          </button>
-        </div>
-      ))}
+              disabled={isLocked}
+              style={{
+                ...styles.toggle,
+                backgroundColor: toggles[feature.id] ? '#3b82f6' : '#9ca3af',
+                opacity: isLocked ? 0.5 : 1,
+                cursor: isLocked ? 'not-allowed' : 'pointer',
+              }}
+            >
+              <span
+                style={{
+                  ...styles.toggleKnob,
+                  transform: toggles[feature.id] ? 'translateX(18px)' : 'translateX(2px)',
+                }}
+              />
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -540,6 +562,7 @@ function TokenUsageUI() {
 }
 
 const SECTION_COMPONENTS: Record<SectionId, () => React.JSX.Element> = {
+  subscription: SubscriptionSectionUI,
   'llm-config': LlmConfigUI,
   'feature-toggles': FeatureTogglesUI,
   'domain-whitelist': DomainWhitelistUI,

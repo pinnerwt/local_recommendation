@@ -14,11 +14,15 @@ import {
   SignalCollector,
   type SignalReporter,
 } from '../../infra/recommendation/signal-collector.ts';
+import { mergeTogglesWithEntitlements } from '../../infra/subscription/license.ts';
+import type { FeatureToggles } from '../../infra/messaging/contracts.ts';
+import type { SubscriptionStatus } from '../../infra/subscription/types.ts';
 
 export interface BootstrapDeps {
   isDomainWhitelisted: (domain: string) => Promise<boolean>;
   isDomainMuted: (domain: string) => Promise<boolean>;
-  getFeatureToggles: () => Promise<Record<string, boolean>>;
+  getFeatureToggles: () => Promise<FeatureToggles>;
+  getSubscriptionStatus: () => Promise<SubscriptionStatus>;
   mountShadowRoot: (doc: Document) => { container: HTMLElement };
   createRegistry: () => FeatureRegistry;
   createSignalCollector: (
@@ -79,6 +83,8 @@ export async function bootstrapContentScript(
   const { container } = deps.mountShadowRoot(document);
 
   const toggles = await deps.getFeatureToggles();
+  const subscriptionStatus = await deps.getSubscriptionStatus();
+  const mergedToggles = mergeTogglesWithEntitlements(toggles as FeatureToggles, subscriptionStatus);
   const registry = deps.createRegistry();
 
   registry.register(predictivePreload);
@@ -90,7 +96,7 @@ export async function bootstrapContentScript(
   registry.register(intentLabeling);
   registry.register(browserAgent);
 
-  registry.activateAll(container, { url, domain }, toggles);
+  registry.activateAll(container, { url, domain }, mergedToggles as unknown as Record<string, boolean>);
 
   const reporter = deps.getSignalReporter();
   const collector = deps.createSignalCollector(reporter, { url, domain });
@@ -123,6 +129,7 @@ export default defineContentScript({
           'browser-agent': toggles['browser-agent'],
         };
       },
+      getSubscriptionStatus: async () => sendMessage('getSubscriptionStatus'),
       mountShadowRoot,
       createRegistry: () => new FeatureRegistry(),
       createSignalCollector: (reporter, page) =>

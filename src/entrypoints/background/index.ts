@@ -10,7 +10,10 @@ import {
   getRecentHistory,
   getTrendingContent,
   isDomainMuted,
+  getSubscriptionStatus,
 } from '../../infra/storage/state-store.ts';
+import { sendMessage } from '../../infra/messaging/rpc.ts';
+import { shouldRefreshLicense } from '../../infra/subscription/license.ts';
 
 export async function applyBreathingLightToTabs(tabUrl: string): Promise<void> {
   try {
@@ -57,6 +60,35 @@ async function hasOffscreenDocument(url: string): Promise<boolean> {
 }
 
 export default defineBackground(() => {
+  chrome.runtime.onInstalled.addListener(() => {
+    chrome.alarms.create('license-refresh', { periodInMinutes: 720 });
+  });
+
+  chrome.alarms.onAlarm.addListener(async (alarm) => {
+    if (alarm.name === 'license-refresh') {
+      try {
+        await sendMessage('refreshLicense');
+      } catch {}
+    }
+  });
+
+  chrome.runtime.onStartup.addListener(async () => {
+    try {
+      const status = await getSubscriptionStatus();
+      if (shouldRefreshLicense(status)) {
+        await sendMessage('refreshLicense');
+      }
+    } catch {}
+  });
+
+  chrome.tabs.onUpdated.addListener(async (_tabId, changeInfo) => {
+    if (changeInfo.url && changeInfo.url.includes('/success')) {
+      try {
+        await sendMessage('refreshLicense');
+      } catch {}
+    }
+  });
+
   const offscreenManager = new OffscreenManager({
     createDocument: async (options) => {
       await chrome.offscreen.createDocument({

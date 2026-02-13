@@ -1,31 +1,40 @@
 ## ADDED Requirements
 
-### Requirement: No-focus-stealing constraint for all extension actions
-The extension SHALL NEVER steal focus from the user's current page. All tabs created by the extension SHALL use `active: false`. All navigations triggered by extension features SHALL open a new background tab via the `openBackgroundTab` RPC message rather than replacing the current page with `window.location` assignment.
+### Requirement: Content script fetches subscription status before feature activation
+The content script bootstrap SHALL fetch subscription status via messaging before calling `activateAll()`, and SHALL pass merged toggles that combine user preferences with subscription entitlements.
 
-#### Scenario: Extension-created tabs do not steal focus
-- **WHEN** any extension feature creates a new tab (e.g., workspace preparation, prediction navigation, feed card click)
-- **THEN** the tab SHALL be created with `active: false` so the user's current tab retains focus
+#### Scenario: Subscription status fetched during bootstrap
+- **WHEN** the content script's `bootstrapContentScript()` executes on a whitelisted, non-muted domain
+- **THEN** it SHALL call `getSubscriptionStatus` via messaging before calling `registry.activateAll()`
+- **THEN** it SHALL call `mergeTogglesWithEntitlements(userToggles, subscriptionStatus)` to produce the final toggle map
+- **THEN** it SHALL pass the merged toggles to `registry.activateAll(container, context, mergedToggles)`
 
-#### Scenario: Extension features never navigate the current tab away
-- **WHEN** any extension feature triggers navigation to a URL (e.g., clicking "Up Next" bubble, clicking a feed card)
-- **THEN** the feature SHALL NOT use `window.location.assign`, `window.location.href` assignment, or `window.location.replace`
-- **THEN** the feature SHALL instead call `sendMessage('openBackgroundTab', { url })` to open the URL in a new background tab
+#### Scenario: Bootstrap adds getSubscriptionStatus to BootstrapDeps
+- **WHEN** the `BootstrapDeps` interface is defined
+- **THEN** it SHALL include `getSubscriptionStatus: () => Promise<SubscriptionStatus>`
 
-### Requirement: Background tab RPC message
-The messaging protocol SHALL include an `openBackgroundTab` message that allows any entrypoint (content script, popup, side panel, new tab page) to request that the background service worker opens a URL in a new non-focused tab.
+### Requirement: Background service worker registers subscription message handlers
+The background service worker SHALL register handlers for the 5 new subscription messages alongside existing handlers.
 
-#### Scenario: Content script requests a background tab
-- **WHEN** a content script calls `sendMessage('openBackgroundTab', { url })`
-- **THEN** the background handler SHALL call `chrome.tabs.create({ url, active: false })`
-- **THEN** the content script's current page SHALL remain focused and unaffected
+#### Scenario: Subscription handlers registered at startup
+- **WHEN** `registerMessageHandlers()` is called during background worker initialization
+- **THEN** handlers for `getSubscriptionStatus`, `activateTrial`, `refreshLicense`, `getCheckoutUrl`, and `getBillingPortalUrl` SHALL be registered
 
-#### Scenario: New Tab page requests a background tab
-- **WHEN** the New Tab entrypoint calls `sendMessage('openBackgroundTab', { url })`
-- **THEN** the background handler SHALL open the URL in a new tab with `active: false`
-- **THEN** the New Tab page SHALL remain visible and focused
+### Requirement: License refresh alarm in background worker
+The background service worker SHALL register a `chrome.alarms` alarm for periodic license refresh.
 
-#### Scenario: Invalid URL is handled gracefully
-- **WHEN** `openBackgroundTab` is called with an empty or malformed URL
-- **THEN** the handler SHALL not create a tab
-- **THEN** no error SHALL propagate to the calling entrypoint
+#### Scenario: Alarm created on install
+- **WHEN** `runtime.onInstalled` fires
+- **THEN** the background worker SHALL call `chrome.alarms.create('license-refresh', { periodInMinutes: 720 })`
+
+#### Scenario: Alarm handler refreshes license
+- **WHEN** the `license-refresh` alarm fires
+- **THEN** the background worker SHALL invoke the `refreshLicense` logic to call the backend and update cached status
+
+### Requirement: Checkout completion detection in background worker
+The background service worker SHALL monitor tab URLs for Stripe Checkout completion.
+
+#### Scenario: Success URL triggers license refresh
+- **WHEN** a tab's URL matches the configured Stripe Checkout success URL pattern
+- **THEN** the background worker SHALL trigger an immediate `refreshLicense` call
+- **THEN** the cached subscription status SHALL be updated

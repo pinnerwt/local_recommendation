@@ -1,4 +1,5 @@
 import { defineExtensionMessaging } from '@webext-core/messaging';
+import type { SubscriptionStatus } from '../subscription/types.ts';
 
 // ── Domain Types ─────────────────────────────────────────────────────
 
@@ -94,6 +95,18 @@ export interface ProtocolMap {
   // Features
   getFeatureToggles(): FeatureToggles;
   toggleFeature(data: { featureId: FeatureId; enabled: boolean }): void;
+
+  getSubscriptionStatus(): SubscriptionStatus;
+  activateTrial(data: { fingerprint: string }): {
+    licenseToken: string;
+    status: SubscriptionStatus;
+  };
+  refreshLicense(): SubscriptionStatus;
+  getCheckoutUrl(data: {
+    plan: 'monthly' | 'annual';
+    email: string;
+  }): { checkoutUrl: string };
+  getBillingPortalUrl(): { portalUrl: string };
 
   // Recommendations
   getRecommendations(data: BrowsingContext): RecommendedPage[];

@@ -14,7 +14,13 @@ import {
   feedbackScores,
   recommendationCheckpoint,
   scorerCheckpoint,
+  backendUrl,
 } from './settings.ts';
+import {
+  licenseToken,
+  subscriptionStatus,
+  trialActivatedAt,
+} from '../subscription/storage.ts';
 import type {
   ExtractionPlan,
   FeatureId,
@@ -23,6 +29,7 @@ import type {
   TokenUsage,
   UserSignal,
 } from '../messaging/contracts.ts';
+import type { SubscriptionStatus } from '../subscription/types.ts';
 import type { HistoryEntry, TrendingItem } from '../recommendation/candidate-gen.ts';
 import type { ScoredCandidate } from '../recommendation/scorer.ts';
 import type { TopicVector } from '../recommendation/user-embedding.ts';
@@ -67,6 +74,38 @@ export async function toggleFeature(
 ): Promise<void> {
   const current = await featureToggles.getValue();
   await featureToggles.setValue({ ...current, [featureId]: enabled });
+}
+
+export async function getSubscriptionStatus(): Promise<SubscriptionStatus> {
+  return subscriptionStatus.getValue();
+}
+
+export async function setSubscriptionStatus(status: SubscriptionStatus): Promise<void> {
+  await subscriptionStatus.setValue(status);
+}
+
+export async function getLicenseToken(): Promise<string> {
+  return licenseToken.getValue();
+}
+
+export async function setLicenseToken(token: string): Promise<void> {
+  await licenseToken.setValue(token);
+}
+
+export async function getTrialActivatedAt(): Promise<number | null> {
+  return trialActivatedAt.getValue();
+}
+
+export async function setTrialActivatedAt(timestamp: number | null): Promise<void> {
+  await trialActivatedAt.setValue(timestamp);
+}
+
+export async function getBackendUrl(): Promise<string> {
+  return backendUrl.getValue();
+}
+
+export async function setBackendUrl(url: string): Promise<void> {
+  await backendUrl.setValue(url);
 }
 
 export async function getBreathingLightColor(): Promise<string> {

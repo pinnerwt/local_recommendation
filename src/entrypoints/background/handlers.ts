@@ -35,7 +35,21 @@ import {
   setRecommendationCheckpoint,
   getScorerCheckpoint,
   setScorerCheckpoint,
+  getSubscriptionStatus,
+  setSubscriptionStatus,
+  getLicenseToken,
+  setLicenseToken,
+  getTrialActivatedAt,
+  setTrialActivatedAt,
+  getBackendUrl,
 } from '../../infra/storage/state-store.ts';
+import {
+  isLicenseCacheValid,
+  shouldRefreshLicense,
+} from '../../infra/subscription/license.ts';
+import { DEFAULT_SUBSCRIPTION_STATUS } from '../../infra/subscription/storage.ts';
+import { FREE_FEATURES, ALL_FEATURES } from '../../infra/subscription/constants.ts';
+import type { SubscriptionStatus, SubscriptionTier } from '../../infra/subscription/types.ts';
 import {
   OpenAiCompatibleClient,
   type StreamSession,
@@ -79,6 +93,100 @@ function toPeriodThreshold(period: Period, now: number): number {
       return now - 30 * 24 * 60 * 60 * 1000;
     case 'all':
       return Number.NEGATIVE_INFINITY;
+  }
+}
+
+type BackendTrialActivateResponse = {
+  license_token: string;
+  tier: string;
+  trial: boolean;
+  expires_at?: string;
+};
+
+type BackendLicenseValidateResponse = {
+  valid: boolean;
+  tier: string;
+  trial: boolean;
+  features_enabled: string[];
+  expires_at?: string;
+};
+
+type BackendCheckoutResponse = {
+  checkout_url: string;
+};
+
+type BackendBillingPortalResponse = {
+  portal_url: string;
+};
+
+function createFreeStatus(): SubscriptionStatus {
+  const now = Date.now();
+  return {
+    tier: 'free',
+    trial: false,
+    expiresAt: '',
+    featuresEnabled: [...FREE_FEATURES],
+    lastValidated: now,
+    cachedAt: now,
+  };
+}
+
+function mapBackendToSubscriptionStatus(backendResponse: {
+  tier: string;
+  trial: boolean;
+  features_enabled: string[];
+  expires_at?: string;
+}): SubscriptionStatus {
+  return {
+    tier: backendResponse.tier as SubscriptionTier,
+    trial: backendResponse.trial,
+    expiresAt: backendResponse.expires_at ?? '',
+    featuresEnabled: backendResponse.features_enabled,
+    lastValidated: Date.now(),
+    cachedAt: Date.now(),
+  };
+}
+
+async function refreshLicenseFromBackend(
+  cachedStatus: SubscriptionStatus,
+  backend: string,
+): Promise<{ status: SubscriptionStatus; success: boolean }> {
+  const token = await getLicenseToken();
+  if (!token) {
+    return { status: cachedStatus, success: false };
+  }
+
+  try {
+    const response = await fetch(`${backend}/api/v1/license/validate`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (response.status === 401) {
+      const freeStatus = createFreeStatus();
+      await setLicenseToken('');
+      await setSubscriptionStatus(freeStatus);
+      return { status: freeStatus, success: true };
+    }
+
+    if (!response.ok) {
+      return { status: cachedStatus, success: false };
+    }
+
+    const payload = await response.json() as BackendLicenseValidateResponse;
+    if (!payload.valid) {
+      const freeStatus = createFreeStatus();
+      await setLicenseToken('');
+      await setSubscriptionStatus(freeStatus);
+      return { status: freeStatus, success: true };
+    }
+    const normalized = mapBackendToSubscriptionStatus(payload);
+    await setSubscriptionStatus(normalized);
+    return { status: normalized, success: true };
+  } catch {
+    return { status: cachedStatus, success: false };
   }
 }
 
@@ -273,6 +381,167 @@ export function registerMessageHandlers(
 
   register('toggleFeature', async ({ data }) => {
     await toggleFeature(data.featureId, data.enabled);
+  });
+
+  register('getSubscriptionStatus', async () => {
+    try {
+      const cachedStatus = await getSubscriptionStatus();
+      const cacheValid = isLicenseCacheValid(cachedStatus);
+
+      if (cacheValid && !shouldRefreshLicense(cachedStatus)) {
+        return cachedStatus;
+      }
+
+      const backend = await getBackendUrl();
+      if (!backend) {
+        return cacheValid ? cachedStatus : DEFAULT_SUBSCRIPTION_STATUS;
+      }
+
+      const { status, success } = await refreshLicenseFromBackend(cachedStatus, backend);
+      if (success) {
+        return status;
+      }
+
+      if (isLicenseCacheValid(cachedStatus)) {
+        return cachedStatus;
+      }
+
+      return DEFAULT_SUBSCRIPTION_STATUS;
+    } catch {
+      return DEFAULT_SUBSCRIPTION_STATUS;
+    }
+  });
+
+  register('activateTrial', async ({ data }) => {
+    try {
+      const backend = await getBackendUrl();
+      if (!backend) {
+        return {
+          licenseToken: await getLicenseToken(),
+          status: await getSubscriptionStatus(),
+        };
+      }
+
+      const response = await fetch(`${backend}/api/v1/trial/activate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          extension_id: chrome.runtime.id,
+          fingerprint: data.fingerprint,
+        }),
+      });
+
+      if (!response.ok) {
+        return {
+          licenseToken: await getLicenseToken(),
+          status: await getSubscriptionStatus(),
+        };
+      }
+
+      const payload = await response.json() as BackendTrialActivateResponse;
+      const normalizedTier: SubscriptionTier = payload.tier === 'premium' || payload.tier === 'trial'
+        ? payload.tier
+        : 'free';
+      const now = Date.now();
+      const status: SubscriptionStatus = {
+        tier: normalizedTier,
+        trial: payload.trial,
+        expiresAt: payload.expires_at ?? '',
+        featuresEnabled: normalizedTier === 'free' ? [...FREE_FEATURES] : [...ALL_FEATURES],
+        lastValidated: now,
+        cachedAt: now,
+      };
+      await setLicenseToken(payload.license_token);
+      await setSubscriptionStatus(status);
+
+      const existingActivation = await getTrialActivatedAt();
+      await setTrialActivatedAt(existingActivation ?? now);
+
+      return {
+        licenseToken: payload.license_token,
+        status,
+      };
+    } catch {
+      return {
+        licenseToken: await getLicenseToken(),
+        status: await getSubscriptionStatus(),
+      };
+    }
+  });
+
+  register('refreshLicense', async () => {
+    const cachedStatus = await getSubscriptionStatus();
+    try {
+      const backend = await getBackendUrl();
+      if (!backend) {
+        return cachedStatus;
+      }
+
+      const { status } = await refreshLicenseFromBackend(cachedStatus, backend);
+      return status;
+    } catch {
+      return cachedStatus;
+    }
+  });
+
+  register('getCheckoutUrl', async ({ data }) => {
+    try {
+      const backend = await getBackendUrl();
+      const token = await getLicenseToken();
+      if (!backend) {
+        return { checkoutUrl: '' };
+      }
+
+      const response = await fetch(`${backend}/api/v1/checkout/create`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          extension_id: chrome.runtime.id,
+          plan: data.plan,
+          email: data.email,
+        }),
+      });
+
+      if (!response.ok) {
+        return { checkoutUrl: '' };
+      }
+
+      const payload = await response.json() as BackendCheckoutResponse;
+      return { checkoutUrl: payload.checkout_url };
+    } catch {
+      return { checkoutUrl: '' };
+    }
+  });
+
+  register('getBillingPortalUrl', async () => {
+    try {
+      const backend = await getBackendUrl();
+      const token = await getLicenseToken();
+      if (!backend) {
+        return { portalUrl: '' };
+      }
+
+      const response = await fetch(`${backend}/api/v1/billing-portal`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (!response.ok) {
+        return { portalUrl: '' };
+      }
+
+      const payload = await response.json() as BackendBillingPortalResponse;
+      return { portalUrl: payload.portal_url };
+    } catch {
+      return { portalUrl: '' };
+    }
   });
 
   register('getSettings', async () => {
