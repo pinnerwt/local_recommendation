@@ -5,10 +5,14 @@ export const discoveryFeedFeature: FeatureModule = {
   shouldActivate: (url: string) => {
     return url.startsWith('chrome://newtab') || url.startsWith('chrome-search://local-ntp');
   },
-  mount: (_container: HTMLElement) => {
-    return;
+  mount: (container: HTMLElement) => {
+    container.dispatchEvent(
+      new CustomEvent('discovery-feed:mount', { bubbles: true }),
+    );
   },
   unmount: () => {
-    return;
+    document.dispatchEvent(
+      new CustomEvent('discovery-feed:unmount', { bubbles: true }),
+    );
   },
 };
