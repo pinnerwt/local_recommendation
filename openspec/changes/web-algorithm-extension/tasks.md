@@ -65,13 +65,13 @@
 
 ## 8. Extension Core: Domain Whitelist, Icon Toggle, Mute
 
-- [ ] 8.1 Write tests for domain whitelist CRUD (add, remove, check, persist to chrome.storage.local, default-blacklist)
-- [ ] 8.2 Implement domain whitelist manager in background — `isDomainWhitelisted`, `toggleDomain` handlers on the message router
-- [ ] 8.3 Write tests for icon toggle (visual state update on tab change, click toggles whitelist status)
-- [ ] 8.4 Implement icon toggle in background — `chrome.action.onClicked` handler, `chrome.action.setIcon` for active/inactive states
-- [ ] 8.5 Write tests for mute functionality (store mute-until in session storage, check expiry, 1-hour duration, no persistence across restarts)
-- [ ] 8.6 Implement mute handler in background — `muteDomain` handler, session storage timestamp, alarm-based expiry check
-- [ ] 8.7 Wire popup UI: domain toggle button and mute button with current state display
+- [x] 8.1 Write tests for domain whitelist CRUD (add, remove, check, persist to chrome.storage.local, default-blacklist)
+- [x] 8.2 Implement domain whitelist manager in background — `isDomainWhitelisted`, `toggleDomain` handlers on the message router
+- [x] 8.3 Write tests for icon toggle (visual state update on tab change, click toggles whitelist status)
+- [x] 8.4 Implement icon toggle in background — `chrome.action.onClicked` handler, `chrome.action.setIcon` for active/inactive states
+- [x] 8.5 Write tests for mute functionality (store mute-until in session storage, check expiry, 1-hour duration, no persistence across restarts)
+- [x] 8.6 Implement mute handler in background — `muteDomain` handler, session storage timestamp, alarm-based expiry check
+- [x] 8.7 Wire popup UI: domain toggle button and mute button with current state display
 
 ## 9. Infrastructure: User Profiling
 
