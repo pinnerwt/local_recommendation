@@ -97,113 +97,113 @@
 
 ## 11. Content Script Bootstrap
 
-- [ ] 11.1 Write tests for content script bootstrap (whitelist check early exit, ShadowRoot mount, feature registry activation, signal collector start)
-- [ ] 11.2 Implement `entrypoints/content.ts` — bootstrap flow: check whitelist → mount shadow root → activate features → start signal collector → start content extractor
+- [x] 11.1 Write tests for content script bootstrap (whitelist check early exit, ShadowRoot mount, feature registry activation, signal collector start)
+- [x] 11.2 Implement `entrypoints/content.ts` — bootstrap flow: check whitelist → mount shadow root → activate features → start signal collector → start content extractor
 
 ## 12. Feature: Predictive Preload
 
-- [ ] 12.1 Write tests for next-page prediction (analyze page content + outgoing links + history, predict 1-3 pages with confidence, re-evaluate on 50% scroll)
-- [ ] 12.2 Implement `src/features/predictive-preload/index.ts` — prediction logic using LLM, shouldActivate for whitelisted pages
-- [ ] 12.3 Write tests for pre-summarization (fetch predicted URL, extract + summarize via LLM, cache result, rate-limit to top 3)
-- [ ] 12.4 Implement pre-summarization in predictive-preload — background fetch + LLM summarization with caching
-- [ ] 12.5 Write tests for "Up Next" bubble UI (render in Shadow DOM bottom-right, show title + summary, click navigates, dismiss records negative signal)
-- [ ] 12.6 Implement "Up Next" bubble React component — floating overlay with dismiss, click-to-navigate, mounted via feature registry
+- [x] 12.1 Write tests for next-page prediction (analyze page content + outgoing links + history, predict 1-3 pages with confidence, re-evaluate on 50% scroll)
+- [x] 12.2 Implement `src/features/predictive-preload/index.ts` — prediction logic using LLM, shouldActivate for whitelisted pages
+- [x] 12.3 Write tests for pre-summarization (fetch predicted URL, extract + summarize via LLM, cache result, rate-limit to top 3)
+- [x] 12.4 Implement pre-summarization in predictive-preload — background fetch + LLM summarization with caching
+- [x] 12.5 Write tests for "Up Next" bubble UI (render in Shadow DOM bottom-right, show title + summary, click navigates, dismiss records negative signal)
+- [x] 12.6 Implement "Up Next" bubble React component — floating overlay with dismiss, click-to-navigate, mounted via feature registry
 
 ## 13. Feature: Web Summaries
 
-- [ ] 13.1 Write tests for search query detection (detect Google/Bing/DuckDuckGo queries, extract search term, only on whitelisted search domains)
-- [ ] 13.2 Implement search query detector in `src/features/web-summaries/index.ts` — URL pattern matching + query extraction
-- [ ] 13.3 Write tests for multi-source summarization (fetch top 5 results, extract content, LLM consolidation with citations `[1]`-`[5]`)
-- [ ] 13.4 Implement multi-source summarizer — fetch + extract + LLM summarize with citation references
-- [ ] 13.5 Write tests for "Live Thread" UI (collapsible panel at top of search results, expand/collapse, streaming bullet display, Shadow DOM isolation)
-- [ ] 13.6 Implement "Live Thread" React component — collapsible panel, progressive streaming display, mounted via feature registry
+- [x] 13.1 Write tests for search query detection (detect Google/Bing/DuckDuckGo queries, extract search term, only on whitelisted search domains)
+- [x] 13.2 Implement search query detector in `src/features/web-summaries/index.ts` — URL pattern matching + query extraction
+- [x] 13.3 Write tests for multi-source summarization (fetch top 5 results, extract content, LLM consolidation with citations `[1]`-`[5]`)
+- [x] 13.4 Implement multi-source summarizer — fetch + extract + LLM summarize with citation references
+- [x] 13.5 Write tests for "Live Thread" UI (collapsible panel at top of search results, expand/collapse, streaming bullet display, Shadow DOM isolation)
+- [x] 13.6 Implement "Live Thread" React component — collapsible panel, progressive streaming display, mounted via feature registry
 
 ## 14. Feature: Auto-Interactions
 
-- [ ] 14.1 Write tests for tone profiling (extract user-authored text from social platforms, LLM tone analysis: formality/verbosity/sentiment, incremental updates)
-- [ ] 14.2 Implement tone profiler in `src/features/auto-interactions/index.ts` — detect user content, build tone profile via LLM
-- [ ] 14.3 Write tests for "Suggested Reply" button injection (detect comment inputs on social platforms, inject button in Shadow DOM, skip non-whitelisted)
-- [ ] 14.4 Implement reply button injection — DOM detection for input fields on LinkedIn/GitHub/etc, button component
-- [ ] 14.5 Write tests for reply generation (extract parent thread context, LLM generate reply matching tone profile, respect platform length limits, regenerate option)
-- [ ] 14.6 Implement reply generator — LLM call with tone profile + thread context, insert draft into input, regenerate button
+- [x] 14.1 Write tests for tone profiling (extract user-authored text from social platforms, LLM tone analysis: formality/verbosity/sentiment, incremental updates)
+- [x] 14.2 Implement tone profiler in `src/features/auto-interactions/index.ts` — detect user content, build tone profile via LLM
+- [x] 14.3 Write tests for "Suggested Reply" button injection (detect comment inputs on social platforms, inject button in Shadow DOM, skip non-whitelisted)
+- [x] 14.4 Implement reply button injection — DOM detection for input fields on LinkedIn/GitHub/etc, button component
+- [x] 14.5 Write tests for reply generation (extract parent thread context, LLM generate reply matching tone profile, respect platform length limits, regenerate option)
+- [x] 14.6 Implement reply generator — LLM call with tone profile + thread context, insert draft into input, regenerate button
 
 ## 15. Feature: Content Filter
 
-- [ ] 15.1 Write tests for Attention Score computation (0-100 based on embedding relevance, decrease on idle engagement >30s)
-- [ ] 15.2 Implement Attention Score tracker in `src/features/content-filter/index.ts` — page-level score computed via user embedding
-- [ ] 15.3 Write tests for distraction detection (warn after >2min on sections <30 score, no warning on >70 sections)
-- [ ] 15.4 Implement distraction detector — timer-based monitoring of engagement sections, non-intrusive notification
-- [ ] 15.5 Write tests for section dimming (opacity 0.3 overlay on sections <30, click un-dims with positive feedback, toggle off removes all)
-- [ ] 15.6 Implement visual dimming overlay — CSS overlay on low-value sections, click handler for un-dim
-- [ ] 15.7 Write tests for high-value highlighting (background accent on sections >80, hover tooltip with relevance reason)
-- [ ] 15.8 Implement highlighting — subtle accent styles on high-value elements, tooltip component
+- [x] 15.1 Write tests for Attention Score computation (0-100 based on embedding relevance, decrease on idle engagement >30s)
+- [x] 15.2 Implement Attention Score tracker in `src/features/content-filter/index.ts` — page-level score computed via user embedding
+- [x] 15.3 Write tests for distraction detection (warn after >2min on sections <30 score, no warning on >70 sections)
+- [x] 15.4 Implement distraction detector — timer-based monitoring of engagement sections, non-intrusive notification
+- [x] 15.5 Write tests for section dimming (opacity 0.3 overlay on sections <30, click un-dims with positive feedback, toggle off removes all)
+- [x] 15.6 Implement visual dimming overlay — CSS overlay on low-value sections, click handler for un-dim
+- [x] 15.7 Write tests for high-value highlighting (background accent on sections >80, hover tooltip with relevance reason)
+- [x] 15.8 Implement highlighting — subtle accent styles on high-value elements, tooltip component
 
 ## 16. Feature: Discovery Feed
 
-- [ ] 16.1 Write tests for New Tab override page (renders instead of default, loads recommendations from cache or fresh)
-- [ ] 16.2 Implement `entrypoints/newtab/` — React page that loads personalized feed from recommendation engine
-- [ ] 16.3 Write tests for Micro-Insight card component (displays insight + source + domain + date + relevance tag, click navigates to source)
-- [ ] 16.4 Implement Micro-Insight card React component with vertical scroll animation
-- [ ] 16.5 Write tests for feed assembly (diversity across source types ≤40% per type, ≥3 domains in first 10, 30% exploratory)
-- [ ] 16.6 Implement feed assembly logic — query recommendation engine, enforce diversity constraints, infinite scroll pagination
-- [ ] 16.7 Write tests for feed interaction signals (card click → positive signal, scroll-past <1s → negative signal)
-- [ ] 16.8 Implement feed signal reporting — report engagement signals to user-profiling via RPC
+- [x] 16.1 Write tests for New Tab override page (renders instead of default, loads recommendations from cache or fresh)
+- [x] 16.2 Implement `entrypoints/newtab/` — React page that loads personalized feed from recommendation engine
+- [x] 16.3 Write tests for Micro-Insight card component (displays insight + source + domain + date + relevance tag, click navigates to source)
+- [x] 16.4 Implement Micro-Insight card React component with vertical scroll animation
+- [x] 16.5 Write tests for feed assembly (diversity across source types ≤40% per type, ≥3 domains in first 10, 30% exploratory)
+- [x] 16.6 Implement feed assembly logic — query recommendation engine, enforce diversity constraints, infinite scroll pagination
+- [x] 16.7 Write tests for feed interaction signals (card click → positive signal, scroll-past <1s → negative signal)
+- [x] 16.8 Implement feed signal reporting — report engagement signals to user-profiling via RPC
 
 ## 17. Feature: Temporal Routines
 
-- [ ] 17.1 Write tests for workspace preparation (pre-open tabs 5min before routine with confidence >0.8, apply breathing light, respect mute state)
-- [ ] 17.2 Implement workspace preparation in `src/features/temporal-routines/index.ts` — alarm-triggered tab opening with breathing light
-- [ ] 17.3 Write tests for digital concierge notifications (morning briefing, context-switch suggestion after 15min distraction, per-routine disable)
-- [ ] 17.4 Implement notification prompts — `chrome.notifications` integration with click actions and per-routine toggle
+- [x] 17.1 Write tests for workspace preparation (pre-open tabs 5min before routine with confidence >0.8, apply breathing light, respect mute state)
+- [x] 17.2 Implement workspace preparation in `src/features/temporal-routines/index.ts` — alarm-triggered tab opening with breathing light
+- [x] 17.3 Write tests for digital concierge notifications (morning briefing, context-switch suggestion after 15min distraction, per-routine disable)
+- [x] 17.4 Implement notification prompts — `chrome.notifications` integration with click actions and per-routine toggle
 
 ## 18. Feature: Intent Labeling
 
-- [ ] 18.1 Write tests for link-heavy page detection (>10 links in main content area triggers badges, <10 skips)
-- [ ] 18.2 Implement page detector in `src/features/intent-labeling/index.ts` — DOM analysis for link density
-- [ ] 18.3 Write tests for color-coded badge injection (green ≥0.7, yellow ≥0.4, red <0.4, tooltip with relevance reason, progressive rendering)
-- [ ] 18.4 Implement badge component — small colored dot next to links, hover tooltip, injected via Shadow DOM
-- [ ] 18.5 Write tests for batched relevance scoring (batch 10-20 links per LLM call, cache scores per URL, grey badge while pending)
-- [ ] 18.6 Implement scoring — batch LLM calls for link relevance, cache results, update badges progressively
+- [x] 18.1 Write tests for link-heavy page detection (>10 links in main content area triggers badges, <10 skips)
+- [x] 18.2 Implement page detector in `src/features/intent-labeling/index.ts` — DOM analysis for link density
+- [x] 18.3 Write tests for color-coded badge injection (green ≥0.7, yellow ≥0.4, red <0.4, tooltip with relevance reason, progressive rendering)
+- [x] 18.4 Implement badge component — small colored dot next to links, hover tooltip, injected via Shadow DOM
+- [x] 18.5 Write tests for batched relevance scoring (batch 10-20 links per LLM call, cache scores per URL, grey badge while pending)
+- [x] 18.6 Implement scoring — batch LLM calls for link relevance, cache results, update badges progressively
 
 ## 19. Feature: Browser Agent
 
-- [ ] 19.1 Write tests for side panel chat interface (message history, text input, session persistence in chrome.storage.session)
-- [ ] 19.2 Implement `entrypoints/sidepanel/` — React chat UI with message list and input
-- [ ] 19.3 Write tests for intent parsing and step planning (LLM decomposes command → step list, includes current page context)
-- [ ] 19.4 Implement intent parser in `src/features/browser-agent/index.ts` — LLM-based command parsing with step display
-- [ ] 19.5 Write tests for multi-step task execution (step status tracking: pending/running/done/failed, cancel at any step, failed step halts with explanation)
-- [ ] 19.6 Implement task executor — sequential step runner with status updates, cancel support, error display
-- [ ] 19.7 Write tests for external service adapter (Notion API integration, missing API key prompt, extensible adapter interface)
-- [ ] 19.8 Implement service adapter framework — standardized integration interface with Notion as first adapter
+- [x] 19.1 Write tests for side panel chat interface (message history, text input, session persistence in chrome.storage.session)
+- [x] 19.2 Implement `entrypoints/sidepanel/` — React chat UI with message list and input
+- [x] 19.3 Write tests for intent parsing and step planning (LLM decomposes command → step list, includes current page context)
+- [x] 19.4 Implement intent parser in `src/features/browser-agent/index.ts` — LLM-based command parsing with step display
+- [x] 19.5 Write tests for multi-step task execution (step status tracking: pending/running/done/failed, cancel at any step, failed step halts with explanation)
+- [x] 19.6 Implement task executor — sequential step runner with status updates, cancel support, error display
+- [x] 19.7 Write tests for external service adapter (Notion API integration, missing API key prompt, extensible adapter interface)
+- [x] 19.8 Implement service adapter framework — standardized integration interface with Notion as first adapter
 
 ## 20. Settings Page
 
-- [ ] 20.1 Write tests for LLM provider config UI (url/apiKey/model inputs, masked API key with reveal, "Test Connection" validation, error display)
-- [ ] 20.2 Implement LLM config section in `entrypoints/options/` — React form with persist-on-change to chrome.storage.local
-- [ ] 20.3 Write tests for feature toggle list (all 8 features listed, toggle reflects state, toggle persists and takes effect immediately)
-- [ ] 20.4 Implement feature toggles section — list all capabilities with on/off switches
-- [ ] 20.5 Write tests for breathing light color picker (color selection saves to storage, default blue, real-time update)
-- [ ] 20.6 Implement color picker component — color input that writes to chrome.storage.local
-- [ ] 20.7 Write tests for domain whitelist management UI (list domains sorted, add with validation, remove with deactivation, search/filter)
-- [ ] 20.8 Implement domain whitelist management section — searchable list with add/remove controls
-- [ ] 20.9 Write tests for extraction plan viewer/editor (list by domain, JSON editor, validate before save, delete triggers regen)
-- [ ] 20.10 Implement extraction plan manager section — list view, JSON editor modal, delete with confirmation
-- [ ] 20.11 Write tests for token usage dashboard (aggregate totals, per-feature breakdown, time period filter: today/week/month/all)
-- [ ] 20.12 Implement token usage dashboard — query token tracking data, render bar chart / table with time filter
+- [x] 20.1 Write tests for LLM provider config UI (url/apiKey/model inputs, masked API key with reveal, "Test Connection" validation, error display)
+- [x] 20.2 Implement LLM config section in `entrypoints/options/` — React form with persist-on-change to chrome.storage.local
+- [x] 20.3 Write tests for feature toggle list (all 8 features listed, toggle reflects state, toggle persists and takes effect immediately)
+- [x] 20.4 Implement feature toggles section — list all capabilities with on/off switches
+- [x] 20.5 Write tests for breathing light color picker (color selection saves to storage, default blue, real-time update)
+- [x] 20.6 Implement color picker component — color input that writes to chrome.storage.local
+- [x] 20.7 Write tests for domain whitelist management UI (list domains sorted, add with validation, remove with deactivation, search/filter)
+- [x] 20.8 Implement domain whitelist management section — searchable list with add/remove controls
+- [x] 20.9 Write tests for extraction plan viewer/editor (list by domain, JSON editor, validate before save, delete triggers regen)
+- [x] 20.10 Implement extraction plan manager section — list view, JSON editor modal, delete with confirmation
+- [x] 20.11 Write tests for token usage dashboard (aggregate totals, per-feature breakdown, time period filter: today/week/month/all)
+- [x] 20.12 Implement token usage dashboard — query token tracking data, render bar chart / table with time filter
 
 ## 21. Entrypoint Wiring & Offscreen Document
 
-- [ ] 21.1 Write tests for OffscreenManager (create on demand, destroy on idle, re-create after suspension, single instance)
-- [ ] 21.2 Implement OffscreenManager in background service worker — `chrome.offscreen.createDocument` lifecycle management
-- [ ] 21.3 Wire `entrypoints/background.ts` — initialize state store, message router, offscreen manager, job scheduler
-- [ ] 21.4 Wire `entrypoints/offscreen.ts` — initialize LLM client, job queue consumer, recommendation engine
-- [ ] 21.5 Wire `entrypoints/content.ts` — initialize feature registry, signal collector, content extractor with whitelist gate
+- [x] 21.1 Write tests for OffscreenManager (create on demand, destroy on idle, re-create after suspension, single instance)
+- [x] 21.2 Implement OffscreenManager in background service worker — `chrome.offscreen.createDocument` lifecycle management
+- [x] 21.3 Wire `entrypoints/background.ts` — initialize state store, message router, offscreen manager, job scheduler
+- [x] 21.4 Wire `entrypoints/offscreen.ts` — initialize LLM client, job queue consumer, recommendation engine
+- [x] 21.5 Wire `entrypoints/content.ts` — initialize feature registry, signal collector, content extractor with whitelist gate
 
 ## 22. Integration & End-to-End Verification
 
-- [ ] 22.1 Write integration test: domain whitelist flow (blacklisted by default → icon click → whitelisted → features activate → icon click → deactivated)
-- [ ] 22.2 Write integration test: LLM streaming flow (config → stream request → batched chunks → completion signal)
-- [ ] 22.3 Write integration test: recommendation pipeline (signals → embedding → candidates → scores → filtered results)
-- [ ] 22.4 Write integration test: content extraction flow (page load → extraction plan check → interpret or generate → markdown output)
-- [ ] 22.5 Verify all features register and activate correctly via feature registry on a whitelisted page
-- [ ] 22.6 Verify settings page reads/writes all configuration values correctly across browser restarts
+- [x] 22.1 Write integration test: domain whitelist flow (blacklisted by default → icon click → whitelisted → features activate → icon click → deactivated)
+- [x] 22.2 Write integration test: LLM streaming flow (config → stream request → batched chunks → completion signal)
+- [x] 22.3 Write integration test: recommendation pipeline (signals → embedding → candidates → scores → filtered results)
+- [x] 22.4 Write integration test: content extraction flow (page load → extraction plan check → interpret or generate → markdown output)
+- [x] 22.5 Verify all features register and activate correctly via feature registry on a whitelisted page
+- [x] 22.6 Verify settings page reads/writes all configuration values correctly across browser restarts

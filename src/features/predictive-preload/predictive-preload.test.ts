@@ -1,0 +1,292 @@
+import '../../test-utils/setup.ts';
+import { describe, it, expect, beforeEach, mock } from 'bun:test';
+import {
+  Predictor,
+  type Prediction,
+  type PredictionContext,
+  type PredictorDeps,
+} from './predictor.ts';
+import {
+  PreSummarizer,
+  type PreSummary,
+  type SummarizerDeps,
+} from './pre-summarizer.ts';
+import {
+  createUpNextBubbleController,
+  type BubbleDeps,
+  type BubbleState,
+} from './up-next-bubble.ts';
+
+describe('Predictor', () => {
+  let deps: PredictorDeps;
+  let predictor: Predictor;
+
+  const context: PredictionContext = {
+    currentUrl: 'https://example.com/current',
+    currentTitle: 'Current Page',
+    outgoingLinks: [
+      { url: 'https://example.com/next-1', text: 'Next 1' },
+      { url: 'https://example.com/next-2', text: 'Next 2' },
+    ],
+    pageTopics: ['productivity', 'ai'],
+  };
+
+  beforeEach(() => {
+    deps = {
+      llmPredict: mock(async () => []),
+      getHistory: mock(async () => []),
+    };
+    predictor = new Predictor(deps);
+  });
+
+  it('returns predictions sorted by confidence descending', async () => {
+    deps.llmPredict = mock(async () => [
+      { url: 'https://example.com/2', title: 'Second', confidence: 0.4 },
+      { url: 'https://example.com/1', title: 'First', confidence: 0.9 },
+      { url: 'https://example.com/3', title: 'Third', confidence: 0.7 },
+    ]);
+    predictor = new Predictor(deps);
+
+    const result = await predictor.predict(context);
+
+    expect(result.map((p) => p.url)).toEqual([
+      'https://example.com/1',
+      'https://example.com/3',
+      'https://example.com/2',
+    ]);
+  });
+
+  it('limits to max 3 predictions', async () => {
+    deps.llmPredict = mock(async () => [
+      { url: 'https://example.com/1', title: '1', confidence: 0.99 },
+      { url: 'https://example.com/2', title: '2', confidence: 0.88 },
+      { url: 'https://example.com/3', title: '3', confidence: 0.77 },
+      { url: 'https://example.com/4', title: '4', confidence: 0.66 },
+    ]);
+    predictor = new Predictor(deps);
+
+    const result = await predictor.predict(context);
+
+    expect(result).toHaveLength(3);
+    expect(result.map((p) => p.url)).toEqual([
+      'https://example.com/1',
+      'https://example.com/2',
+      'https://example.com/3',
+    ]);
+  });
+
+  it('filters out current URL from predictions', async () => {
+    deps.llmPredict = mock(async () => [
+      {
+        url: 'https://example.com/current',
+        title: 'Current Again',
+        confidence: 1,
+      },
+      { url: 'https://example.com/next', title: 'Next', confidence: 0.8 },
+    ]);
+    predictor = new Predictor(deps);
+
+    const result = await predictor.predict(context);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]!.url).toBe('https://example.com/next');
+  });
+
+  it('passes context to LLM predict function', async () => {
+    const llmPredict = mock(async () => [] as Prediction[]);
+    deps.llmPredict = llmPredict;
+    predictor = new Predictor(deps);
+
+    await predictor.predict(context);
+
+    expect(llmPredict).toHaveBeenCalledTimes(1);
+    expect(llmPredict).toHaveBeenCalledWith(context);
+  });
+
+  it('returns empty array when LLM returns no predictions', async () => {
+    deps.llmPredict = mock(async () => []);
+    predictor = new Predictor(deps);
+
+    const result = await predictor.predict(context);
+
+    expect(result).toEqual([]);
+  });
+});
+
+describe('PreSummarizer', () => {
+  let deps: SummarizerDeps;
+  let preSummarizer: PreSummarizer;
+
+  const predictions: Prediction[] = [
+    { url: 'https://example.com/a', title: 'A', confidence: 0.95 },
+    { url: 'https://example.com/b', title: 'B', confidence: 0.85 },
+    { url: 'https://example.com/c', title: 'C', confidence: 0.75 },
+    { url: 'https://example.com/d', title: 'D', confidence: 0.65 },
+    { url: 'https://example.com/e', title: 'E', confidence: 0.55 },
+  ];
+
+  beforeEach(() => {
+    deps = {
+      fetchAndExtract: mock(async (url: string) => `# content for ${url}`),
+      llmSummarize: mock(async (_content: string, url: string) => `summary ${url}`),
+      cacheGet: mock(async () => undefined),
+      cachePut: mock(async () => {}),
+    };
+    preSummarizer = new PreSummarizer(deps);
+  });
+
+  it('summarizes predicted page and caches result', async () => {
+    const [first] = await preSummarizer.preSummarize([predictions[0]!]);
+
+    expect(first).toEqual({
+      url: 'https://example.com/a',
+      title: 'A',
+      summary: 'summary https://example.com/a',
+    });
+    expect(deps.fetchAndExtract).toHaveBeenCalledWith('https://example.com/a');
+    expect(deps.llmSummarize).toHaveBeenCalledTimes(1);
+    expect(deps.cachePut).toHaveBeenCalledWith(first);
+  });
+
+  it('returns cached summary without re-fetching', async () => {
+    const cached: PreSummary = {
+      url: 'https://example.com/a',
+      title: 'A',
+      summary: 'from cache',
+    };
+    deps.cacheGet = mock(async () => cached);
+    preSummarizer = new PreSummarizer(deps);
+
+    const result = await preSummarizer.preSummarize([predictions[0]!]);
+
+    expect(result).toEqual([cached]);
+    expect(deps.fetchAndExtract).not.toHaveBeenCalled();
+    expect(deps.llmSummarize).not.toHaveBeenCalled();
+    expect(deps.cachePut).not.toHaveBeenCalled();
+  });
+
+  it('only summarizes predictions with confidence > 0.6', async () => {
+    const result = await preSummarizer.preSummarize(predictions);
+
+    expect(result.some((s) => s.url === 'https://example.com/e')).toBe(false);
+    expect(deps.fetchAndExtract).toHaveBeenCalledTimes(3);
+  });
+
+  it('rate-limits to top 3 predictions', async () => {
+    const result = await preSummarizer.preSummarize(predictions);
+
+    expect(result).toHaveLength(3);
+    expect(result.map((s) => s.url)).toEqual([
+      'https://example.com/a',
+      'https://example.com/b',
+      'https://example.com/c',
+    ]);
+    expect(deps.fetchAndExtract).toHaveBeenCalledTimes(3);
+  });
+
+  it('handles fetch failure gracefully and skips that prediction', async () => {
+    deps.fetchAndExtract = mock(async (url: string) => {
+      if (url === 'https://example.com/a') {
+        throw new Error('network failure');
+      }
+      return `# ${url}`;
+    });
+    preSummarizer = new PreSummarizer(deps);
+
+    const result = await preSummarizer.preSummarize([
+      predictions[0]!,
+      predictions[1]!,
+    ]);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]!.url).toBe('https://example.com/b');
+  });
+});
+
+describe('UpNextBubbleController', () => {
+  let deps: BubbleDeps;
+  let controller: ReturnType<typeof createUpNextBubbleController>;
+
+  const prediction: Prediction = {
+    url: 'https://example.com/next',
+    title: 'Next article',
+    confidence: 0.82,
+  };
+
+  beforeEach(() => {
+    deps = {
+      onNavigate: mock((_url: string) => {}),
+      onDismiss: mock((_prediction: Prediction) => {}),
+    };
+    controller = createUpNextBubbleController(deps);
+  });
+
+  function state(): BubbleState {
+    return controller.getState();
+  }
+
+  it('initial state: not visible, no prediction', () => {
+    expect(state()).toEqual({
+      visible: false,
+      prediction: null,
+      summary: null,
+      dismissed: false,
+    });
+  });
+
+  it('show sets visible=true with prediction and summary', () => {
+    controller.show(prediction, 'Quick summary');
+
+    expect(state()).toEqual({
+      visible: true,
+      prediction,
+      summary: 'Quick summary',
+      dismissed: false,
+    });
+  });
+
+  it('navigate calls onNavigate with prediction URL', () => {
+    controller.show(prediction, 'Quick summary');
+
+    controller.navigate();
+
+    expect(deps.onNavigate).toHaveBeenCalledTimes(1);
+    expect(deps.onNavigate).toHaveBeenCalledWith('https://example.com/next');
+  });
+
+  it('dismiss sets dismissed=true and calls onDismiss with prediction', () => {
+    controller.show(prediction, 'Quick summary');
+
+    controller.dismiss();
+
+    expect(state().dismissed).toBe(true);
+    expect(state().visible).toBe(false);
+    expect(deps.onDismiss).toHaveBeenCalledTimes(1);
+    expect(deps.onDismiss).toHaveBeenCalledWith(prediction);
+  });
+
+  it('cannot show after dismissed and stays hidden', () => {
+    controller.show(prediction, 'Quick summary');
+    controller.dismiss();
+
+    controller.show(prediction, 'Another summary');
+
+    expect(state().visible).toBe(false);
+    expect(state().summary).toBe(null);
+  });
+
+  it('reset clears dismissed state for new page', () => {
+    controller.show(prediction, 'Quick summary');
+    controller.dismiss();
+
+    controller.reset();
+    controller.show(prediction, 'New page summary');
+
+    expect(state()).toEqual({
+      visible: true,
+      prediction,
+      summary: 'New page summary',
+      dismissed: false,
+    });
+  });
+});

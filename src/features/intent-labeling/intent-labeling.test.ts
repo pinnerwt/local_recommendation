@@ -1,0 +1,154 @@
+import '../../test-utils/setup.ts';
+import { describe, it, expect, beforeEach, mock } from 'bun:test';
+import { isLinkHeavyPage } from './page-detector.ts';
+import { getBadgeColor, getBadgeTooltip } from './badge-logic.ts';
+import { scoreLinks, type ScoringDeps } from './scoring.ts';
+
+function makeLinks(count: number): Array<{ url: string; text: string }> {
+  return Array.from({ length: count }, (_, index) => ({
+    url: `https://example.com/${index + 1}`,
+    text: `Link ${index + 1}`,
+  }));
+}
+
+describe('page detector', () => {
+  it('returns true for pages with >10 links', () => {
+    expect(isLinkHeavyPage(11)).toBe(true);
+  });
+
+  it('returns false for pages with <=10 links', () => {
+    expect(isLinkHeavyPage(10)).toBe(false);
+  });
+
+  it('returns false for 0 links', () => {
+    expect(isLinkHeavyPage(0)).toBe(false);
+  });
+});
+
+describe('badge logic', () => {
+  it('green for score 0.7', () => {
+    expect(getBadgeColor(0.7)).toBe('green');
+  });
+
+  it('green for score 0.9', () => {
+    expect(getBadgeColor(0.9)).toBe('green');
+  });
+
+  it('yellow for score 0.4', () => {
+    expect(getBadgeColor(0.4)).toBe('yellow');
+  });
+
+  it('yellow for score 0.69', () => {
+    expect(getBadgeColor(0.69)).toBe('yellow');
+  });
+
+  it('red for score 0.3', () => {
+    expect(getBadgeColor(0.3)).toBe('red');
+  });
+
+  it('red for score 0.0', () => {
+    expect(getBadgeColor(0)).toBe('red');
+  });
+
+  it('grey for null score', () => {
+    expect(getBadgeColor(null)).toBe('grey');
+  });
+
+  it('tooltip includes relevance reason', () => {
+    const tooltip = getBadgeTooltip(0.82, 'Matches current project context');
+
+    expect(tooltip).toContain('Matches current project context');
+  });
+});
+
+describe('batched scoring', () => {
+  let deps: ScoringDeps;
+
+  beforeEach(() => {
+    deps = {
+      batchScore: mock(async (links: Array<{ url: string; text: string }>) =>
+        links.map((link) => ({
+          url: link.url,
+          score: 0.6,
+          reason: `Scored ${link.url}`,
+        })),
+      ),
+      cacheGet: mock(async () => undefined),
+      cachePut: mock(async () => {}),
+    };
+  });
+
+  it('batches links in groups of 10-20', async () => {
+    await scoreLinks(makeLinks(21), deps, { batchSize: 5 });
+
+    expect(deps.batchScore).toHaveBeenCalledTimes(3);
+    expect(deps.batchScore).toHaveBeenNthCalledWith(1, expect.any(Array));
+    expect((deps.batchScore as ReturnType<typeof mock>).mock.calls[0]?.[0]).toHaveLength(10);
+    expect((deps.batchScore as ReturnType<typeof mock>).mock.calls[1]?.[0]).toHaveLength(10);
+    expect((deps.batchScore as ReturnType<typeof mock>).mock.calls[2]?.[0]).toHaveLength(1);
+  });
+
+  it('returns cached score without LLM call', async () => {
+    deps.cacheGet = mock(async () => ({ score: 0.93, reason: 'Cached reason' }));
+
+    const result = await scoreLinks(makeLinks(1), deps);
+
+    expect(result).toEqual([
+      {
+        url: 'https://example.com/1',
+        score: 0.93,
+        reason: 'Cached reason',
+      },
+    ]);
+    expect(deps.batchScore).not.toHaveBeenCalled();
+    expect(deps.cachePut).not.toHaveBeenCalled();
+  });
+
+  it('caches newly scored links', async () => {
+    const links = makeLinks(2);
+
+    await scoreLinks(links, deps);
+
+    expect(deps.cachePut).toHaveBeenCalledTimes(2);
+    expect(deps.cachePut).toHaveBeenCalledWith(
+      'https://example.com/1',
+      0.6,
+      'Scored https://example.com/1',
+    );
+    expect(deps.cachePut).toHaveBeenCalledWith(
+      'https://example.com/2',
+      0.6,
+      'Scored https://example.com/2',
+    );
+  });
+
+  it('handles mixed cache hits and misses (only sends uncached to LLM)', async () => {
+    deps.cacheGet = mock(async (url: string) => {
+      if (url.endsWith('/1')) {
+        return { score: 0.91, reason: 'cached' };
+      }
+      return undefined;
+    });
+
+    const result = await scoreLinks(makeLinks(3), deps, { batchSize: 10 });
+
+    expect(deps.batchScore).toHaveBeenCalledTimes(1);
+    expect((deps.batchScore as ReturnType<typeof mock>).mock.calls[0]?.[0]).toEqual([
+      { url: 'https://example.com/2', text: 'Link 2' },
+      { url: 'https://example.com/3', text: 'Link 3' },
+    ]);
+    expect(result[0]).toEqual({
+      url: 'https://example.com/1',
+      score: 0.91,
+      reason: 'cached',
+    });
+  });
+
+  it('25 uncached links -> 2 batches', async () => {
+    await scoreLinks(makeLinks(25), deps);
+
+    expect(deps.batchScore).toHaveBeenCalledTimes(2);
+    expect((deps.batchScore as ReturnType<typeof mock>).mock.calls[0]?.[0]).toHaveLength(15);
+    expect((deps.batchScore as ReturnType<typeof mock>).mock.calls[1]?.[0]).toHaveLength(10);
+  });
+});

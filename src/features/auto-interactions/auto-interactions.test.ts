@@ -1,0 +1,293 @@
+import '../../test-utils/setup.ts';
+import { describe, it, expect, beforeEach, mock } from 'bun:test';
+import {
+  ToneProfiler,
+  type ToneProfile,
+  type ToneProfilerDeps,
+} from './tone-profiler.ts';
+import {
+  detectPlatform,
+  detectCommentInputs,
+} from './reply-detector.ts';
+import {
+  ReplyGenerator,
+  type ReplyGeneratorDeps,
+  type PlatformLimits,
+} from './reply-generator.ts';
+import autoInteractionsModule from './index.ts';
+
+describe('ToneProfiler', () => {
+  let llmAnalyzeTone: ReturnType<typeof mock>;
+  let loadProfile: ReturnType<typeof mock>;
+  let saveProfile: ReturnType<typeof mock>;
+  let deps: ToneProfilerDeps;
+  let profiler: ToneProfiler;
+
+  const incomingProfile: ToneProfile = {
+    formality: 'casual',
+    verbosity: 'concise',
+    sentiment: 'positive',
+    commonPhrases: ['nice work', 'great point'],
+  };
+
+  beforeEach(() => {
+    llmAnalyzeTone = mock(async () => incomingProfile);
+    loadProfile = mock(async () => undefined as ToneProfile | undefined);
+    saveProfile = mock(async (_profile: ToneProfile) => {});
+
+    deps = {
+      llmAnalyzeTone,
+      loadProfile,
+      saveProfile,
+    };
+
+    profiler = new ToneProfiler(deps);
+  });
+
+  it('creates new profile when none exists', async () => {
+    const texts = ['Thanks for sharing this update'];
+
+    const result = await profiler.refresh(texts);
+
+    expect(result).toEqual(incomingProfile);
+    expect(saveProfile).toHaveBeenCalledWith(incomingProfile);
+  });
+
+  it('merges new analysis with existing profile (new overrides)', async () => {
+    const existing: ToneProfile = {
+      formality: 'formal',
+      verbosity: 'detailed',
+      sentiment: 'neutral',
+      commonPhrases: ['best regards', 'appreciate it'],
+    };
+
+    loadProfile = mock(async () => existing);
+    deps = {
+      llmAnalyzeTone,
+      loadProfile,
+      saveProfile,
+    };
+    profiler = new ToneProfiler(deps);
+
+    const result = await profiler.refresh(['Quick thought: this looks solid']);
+
+    expect(result.formality).toBe('casual');
+    expect(result.verbosity).toBe('concise');
+    expect(result.sentiment).toBe('positive');
+    expect(result.commonPhrases).toEqual([
+      'best regards',
+      'appreciate it',
+      'nice work',
+      'great point',
+    ]);
+  });
+
+  it('passes collected texts to LLM', async () => {
+    const texts = ['I agree with this', 'Could we simplify section 2?'];
+
+    await profiler.refresh(texts);
+
+    expect(llmAnalyzeTone).toHaveBeenCalledWith(texts);
+  });
+
+  it('saves profile after analysis', async () => {
+    await profiler.refresh(['Good catch']);
+
+    expect(saveProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns existing profile if no new texts', async () => {
+    const existing: ToneProfile = {
+      formality: 'mixed',
+      verbosity: 'mixed',
+      sentiment: 'critical',
+      commonPhrases: ['not convinced yet'],
+    };
+
+    loadProfile = mock(async () => existing);
+    deps = {
+      llmAnalyzeTone,
+      loadProfile,
+      saveProfile,
+    };
+    profiler = new ToneProfiler(deps);
+
+    const result = await profiler.refresh([]);
+
+    expect(result).toEqual(existing);
+    expect(llmAnalyzeTone).not.toHaveBeenCalled();
+    expect(saveProfile).not.toHaveBeenCalled();
+  });
+});
+
+describe('reply-detector', () => {
+  it('detects GitHub as platform from github.com URL', () => {
+    expect(detectPlatform('https://github.com/openai/openai/issues/1')).toBe(
+      'github',
+    );
+  });
+
+  it('detects LinkedIn from linkedin.com URL', () => {
+    expect(detectPlatform('https://www.linkedin.com/feed/')).toBe('linkedin');
+  });
+
+  it('returns null for unsupported platform', () => {
+    expect(detectPlatform('https://example.com/post/1')).toBeNull();
+  });
+
+  it('detectCommentInputs returns array of detected inputs for known platforms', () => {
+    const githubInputs = detectCommentInputs(
+      'https://github.com/openai/openai/pull/10',
+    );
+    const linkedinInputs = detectCommentInputs('https://linkedin.com/feed/');
+
+    expect(githubInputs.length).toBeGreaterThan(0);
+    expect(linkedinInputs.length).toBeGreaterThan(0);
+    expect(githubInputs[0]?.platform).toBe('github');
+    expect(linkedinInputs[0]?.platform).toBe('linkedin');
+  });
+
+  it('returns empty array for unknown platform', () => {
+    expect(detectCommentInputs('https://unknown.social/app')).toEqual([]);
+  });
+});
+
+describe('ReplyGenerator', () => {
+  let llmGenerateReply: ReturnType<typeof mock>;
+  let deps: ReplyGeneratorDeps;
+  let limits: PlatformLimits;
+  let generator: ReplyGenerator;
+
+  const toneProfile: ToneProfile = {
+    formality: 'casual',
+    verbosity: 'concise',
+    sentiment: 'positive',
+    commonPhrases: ['love this idea'],
+  };
+
+  beforeEach(() => {
+    llmGenerateReply = mock(async () => 'That sounds awesome, thanks for sharing!');
+    deps = { llmGenerateReply };
+    limits = { twitter: 280, github: 65_536 };
+    generator = new ReplyGenerator(deps, limits);
+  });
+
+  it('generates reply using LLM with thread context and tone profile', async () => {
+    const threadContext = 'Ship this by Friday?';
+
+    const reply = await generator.generate({
+      threadContext,
+      toneProfile,
+      platform: 'github',
+    });
+
+    expect(reply).toBe('That sounds awesome, thanks for sharing!');
+    expect(llmGenerateReply).toHaveBeenCalledWith({
+      threadContext,
+      toneProfile,
+      platform: 'github',
+      maxLength: 65_536,
+    });
+  });
+
+  it('passes platform-specific max length to LLM', async () => {
+    await generator.generate({
+      threadContext: 'What do you think?',
+      toneProfile,
+      platform: 'twitter',
+    });
+
+    expect(llmGenerateReply).toHaveBeenCalledWith({
+      threadContext: 'What do you think?',
+      toneProfile,
+      platform: 'twitter',
+      maxLength: 280,
+    });
+  });
+
+  it('generated reply respects max length (truncated if needed)', async () => {
+    llmGenerateReply = mock(async () => 'x'.repeat(400));
+    generator = new ReplyGenerator({ llmGenerateReply }, { twitter: 280 });
+
+    const reply = await generator.generate({
+      threadContext: 'Long thread context',
+      toneProfile,
+      platform: 'twitter',
+    });
+
+    expect(reply.length).toBe(280);
+  });
+
+  it('regenerate calls LLM again with same params', async () => {
+    const params = {
+      threadContext: 'Need a follow-up',
+      toneProfile,
+      platform: 'github',
+    } as const;
+
+    await generator.generate(params);
+    await generator.regenerate(params);
+
+    expect(llmGenerateReply).toHaveBeenCalledTimes(2);
+    expect(llmGenerateReply.mock.calls[0]?.[0]).toEqual({
+      ...params,
+      maxLength: 65_536,
+    });
+    expect(llmGenerateReply.mock.calls[1]?.[0]).toEqual({
+      ...params,
+      maxLength: 65_536,
+    });
+  });
+
+  it('returns empty string if LLM fails', async () => {
+    llmGenerateReply = mock(async () => {
+      throw new Error('provider unavailable');
+    });
+    generator = new ReplyGenerator({ llmGenerateReply }, { github: 5000 });
+
+    const reply = await generator.generate({
+      threadContext: 'Any updates?',
+      toneProfile,
+      platform: 'github',
+    });
+
+    expect(reply).toBe('');
+  });
+});
+
+describe('auto-interactions module wiring', () => {
+  it('activates on supported social platform domains', () => {
+    expect(
+      autoInteractionsModule.shouldActivate(
+        'https://github.com/openai/openai/discussions',
+        {
+          url: 'https://github.com/openai/openai/discussions',
+          domain: 'github.com',
+        },
+      ),
+    ).toBe(true);
+
+    expect(
+      autoInteractionsModule.shouldActivate('https://linkedin.com/feed/', {
+        url: 'https://linkedin.com/feed/',
+        domain: 'linkedin.com',
+      }),
+    ).toBe(true);
+  });
+
+  it('does not activate on unsupported or invalid urls', () => {
+    expect(
+      autoInteractionsModule.shouldActivate('https://example.com/post', {
+        url: 'https://example.com/post',
+        domain: 'example.com',
+      }),
+    ).toBe(false);
+
+    expect(
+      autoInteractionsModule.shouldActivate('not-a-url', {
+        url: 'not-a-url',
+        domain: 'invalid',
+      }),
+    ).toBe(false);
+  });
+});
