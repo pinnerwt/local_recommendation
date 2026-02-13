@@ -55,7 +55,7 @@ export default function App() {
 
   return (
     <div style={styles.container}>
-      <h2 style={styles.title}>Web Algorithm</h2>
+      <h2 style={styles.title}>This Is All You Need</h2>
       <p style={styles.domain}>{domain}</p>
 
       <div style={styles.status}>

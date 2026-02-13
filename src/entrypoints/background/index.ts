@@ -130,7 +130,7 @@ export default defineBackground(() => {
     sendNotification: async (title, message) => {
       await chrome.notifications.create({
         type: 'basic',
-        iconUrl: '/icon/48.png',
+        iconUrl: '/icons/active-48.png',
         title,
         message,
       });

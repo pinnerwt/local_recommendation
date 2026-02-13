@@ -4,8 +4,14 @@ export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   srcDir: 'src',
   manifest: {
-    name: 'Web Algorithm',
-    description: 'An LLM-powered recommendation algorithm for the open web',
+    name: 'This Is All You Need',
+    description: 'An AI-powered browsing copilot that learns your patterns, surfaces relevant content, and automates your workflow',
+    icons: {
+      16: '/icons/active-16.png',
+      32: '/icons/active-32.png',
+      48: '/icons/active-48.png',
+      128: '/icons/active-128.png',
+    },
     permissions: [
       'storage',
       'activeTab',
