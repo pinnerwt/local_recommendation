@@ -56,12 +56,12 @@
 
 ## 7. Infrastructure: UI Utilities
 
-- [ ] 7.1 Write tests for ShadowRoot mounting (create shadow root, attach container, prevent style leakage)
-- [ ] 7.2 Implement `src/infra/ui/shadow-root.ts` — mount/unmount ShadowRoot with isolated style container
-- [ ] 7.3 Write tests for breathing light effect (pulsing border animation, configurable color, enable/disable)
-- [ ] 7.4 Implement `src/infra/ui/breathing-light.ts` — CSS animation for pulsing border glow, reads color from settings
-- [ ] 7.5 Write tests for feature registry (register modules, shouldActivate gating, lazy mount/unmount, toggle integration)
-- [ ] 7.6 Implement `src/infra/ui/feature-registry.ts` — registry that loads feature modules with `{ id, shouldActivate, mount, unmount }` interface
+- [x] 7.1 Write tests for ShadowRoot mounting (create shadow root, attach container, prevent style leakage)
+- [x] 7.2 Implement `src/infra/ui/shadow-root.ts` — mount/unmount ShadowRoot with isolated style container
+- [x] 7.3 Write tests for breathing light effect (pulsing border animation, configurable color, enable/disable)
+- [x] 7.4 Implement `src/infra/ui/breathing-light.ts` — CSS animation for pulsing border glow, reads color from settings
+- [x] 7.5 Write tests for feature registry (register modules, shouldActivate gating, lazy mount/unmount, toggle integration)
+- [x] 7.6 Implement `src/infra/ui/feature-registry.ts` — registry that loads feature modules with `{ id, shouldActivate, mount, unmount }` interface
 
 ## 8. Extension Core: Domain Whitelist, Icon Toggle, Mute
 
