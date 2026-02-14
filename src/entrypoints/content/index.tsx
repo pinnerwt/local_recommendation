@@ -2,6 +2,7 @@ import { sendMessage } from '../../infra/messaging/rpc.ts';
 import { mountShadowRoot } from '../../infra/ui/shadow-root.ts';
 import { FeatureRegistry } from '../../infra/ui/feature-registry.ts';
 import { createLogger } from '../../infra/logging/logger.ts';
+import { measureAsync } from '../../infra/performance/measure.ts';
 import { BreathingLight } from '../../infra/ui/breathing-light.ts';
 import predictivePreload from '../../features/predictive-preload/index.ts';
 import webSummaries from '../../features/web-summaries/index.ts';
@@ -86,33 +87,37 @@ export async function bootstrapContentScript(
     return { activated: false };
   }
 
-  const { container } = deps.mountShadowRoot(document);
+  return measureAsync('bootstrap:total', async () => {
+    const { container } = deps.mountShadowRoot(document);
 
-  const toggles = await deps.getFeatureToggles();
-  log.debug('fetching subscription status');
-  const subscriptionStatus = await deps.getSubscriptionStatus();
-  log.debug('subscription status received', { tier: subscriptionStatus.tier });
-  const mergedToggles = mergeTogglesWithEntitlements(toggles as FeatureToggles, subscriptionStatus);
-  const registry = deps.createRegistry();
+    const toggles = await deps.getFeatureToggles();
+    log.debug('fetching subscription status');
+    const subscriptionStatus = await deps.getSubscriptionStatus();
+    log.debug('subscription status received', { tier: subscriptionStatus.tier });
+    const mergedToggles = mergeTogglesWithEntitlements(toggles as FeatureToggles, subscriptionStatus);
+    const registry = deps.createRegistry();
 
-  registry.register(predictivePreload);
-  registry.register(webSummaries);
-  registry.register(autoInteractions);
-  registry.register(contentFilter);
-  registry.register(discoveryFeedFeature);
-  registry.register(temporalRoutines);
-  registry.register(intentLabeling);
-  registry.register(browserAgent);
+    registry.register(predictivePreload);
+    registry.register(webSummaries);
+    registry.register(autoInteractions);
+    registry.register(contentFilter);
+    registry.register(discoveryFeedFeature);
+    registry.register(temporalRoutines);
+    registry.register(intentLabeling);
+    registry.register(browserAgent);
 
-  log.info('activating features', { domain, toggleCount: Object.keys(mergedToggles).length });
-  registry.activateAll(container, { url, domain }, mergedToggles as unknown as Record<string, boolean>);
+    log.info('activating features', { domain, toggleCount: Object.keys(mergedToggles).length });
+    await measureAsync('bootstrap:activateAll', async () => {
+      registry.activateAll(container, { url, domain }, mergedToggles as unknown as Record<string, boolean>);
+    }, { domain, featureCount: Object.keys(mergedToggles).length });
 
-  const reporter = deps.getSignalReporter();
-  const collector = deps.createSignalCollector(reporter, { url, domain });
-  collector.startDwellTracking(Date.now());
+    const reporter = deps.getSignalReporter();
+    const collector = deps.createSignalCollector(reporter, { url, domain });
+    collector.startDwellTracking(Date.now());
 
-  log.info('bootstrap complete', { domain, activeFeatures: registry.getActive() });
-  return { activated: true, registry, collector };
+    log.info('bootstrap complete', { domain, activeFeatures: registry.getActive() });
+    return { activated: true, registry, collector };
+  }, { domain });
 }
 
 export default defineContentScript({

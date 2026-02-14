@@ -3,6 +3,8 @@ import type {
   ExtractionPlan,
   FeatureToggles,
   LlmConfig,
+  LlmHistoryEntry,
+  PerformanceMetric,
   TokenUsage,
   UserSignal,
 } from '../messaging/contracts.ts';
@@ -133,5 +135,15 @@ export const debugMode = storage.defineItem<boolean>('local:debugMode', {
 
 export const debugLogs = storage.defineItem<DebugLogEntry[]>(
   'session:debugLogs',
+  { fallback: [] },
+);
+
+export const llmHistory = storage.defineItem<LlmHistoryEntry[]>(
+  'session:llmHistory',
+  { fallback: [] },
+);
+
+export const performanceMetrics = storage.defineItem<PerformanceMetric[]>(
+  'session:performanceMetrics',
   { fallback: [] },
 );

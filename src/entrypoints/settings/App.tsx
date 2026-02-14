@@ -635,6 +635,15 @@ function DeveloperUI() {
       <p style={{ fontSize: 12, color: '#6b7280', margin: '8px 0 0 0' }}>
         When enabled, verbose debug logs are written to session storage for post-mortem inspection.
       </p>
+      <button
+        type="button"
+        onClick={async () => {
+          await controllerRef.current.openDebugPanel();
+        }}
+        style={{ ...styles.buttonPrimary, marginTop: 12 }}
+      >
+        Open Debug Panel
+      </button>
     </div>
   );
 }

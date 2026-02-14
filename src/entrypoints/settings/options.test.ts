@@ -347,6 +347,7 @@ describe('DeveloperSection', () => {
     return {
       getDebugMode: async () => false,
       setDebugMode: async () => {},
+      openDebugPanel: async () => {},
       ...overrides,
     };
   }
@@ -387,5 +388,14 @@ describe('DeveloperSection', () => {
     await section.toggle(false);
     expect(setDebugMode).toHaveBeenCalledWith(false);
     expect(section.getDebugMode()).toBe(false);
+  });
+
+  it('openDebugPanel calls deps.openDebugPanel', async () => {
+    const openDebugPanel = mock(async () => {});
+    const section = createDeveloperSection(makeDeps({ openDebugPanel }));
+
+    await section.openDebugPanel();
+
+    expect(openDebugPanel).toHaveBeenCalledTimes(1);
   });
 });

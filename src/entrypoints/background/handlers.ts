@@ -1,9 +1,12 @@
 import { onMessage as rpcOnMessage } from '../../infra/messaging/rpc.ts';
 import { createLogger } from '../../infra/logging/logger.ts';
+import { withRetry } from '../../infra/retry.ts';
+import { measureAsync } from '../../infra/performance/measure.ts';
 import type {
   BrowsingContext,
   CompletionRequest,
   ExtractionPlan,
+  LlmHistoryEntry,
   ProtocolMap,
   RecommendedPage,
   TokenUsage,
@@ -45,13 +48,17 @@ import {
   getBackendUrl,
   getFilterMode,
   setFilterMode,
+  getLlmHistory,
+  getPerformanceMetrics,
+  appendLlmHistoryEntry,
 } from '../../infra/storage/state-store.ts';
+import { debugLogs } from '../../infra/storage/settings.ts';
 import {
   isLicenseCacheValid,
   shouldRefreshLicense,
 } from '../../infra/subscription/license.ts';
 import { DEFAULT_SUBSCRIPTION_STATUS } from '../../infra/subscription/storage.ts';
-import { FREE_FEATURES, ALL_FEATURES } from '../../infra/subscription/constants.ts';
+import { FREE_FEATURES, ALL_FEATURES, PREMIUM_FEATURES } from '../../infra/subscription/constants.ts';
 import type { SubscriptionStatus, SubscriptionTier } from '../../infra/subscription/types.ts';
 import {
   OpenAiCompatibleClient,
@@ -591,13 +598,52 @@ export function registerMessageHandlers(
       const jobId = createJobId('stream');
       const session = deps.streamCompletion(data);
       activeStreams.set(jobId, session);
-      void session.done.finally(() => {
+      void measureAsync('llm:stream', () => session.done, { featureId: data.featureId }).finally(() => {
         activeStreams.delete(jobId);
       });
       return jobId;
     }
 
-    const output = await deps.requestCompletion(data);
+    const start = performance.now();
+    let retryCount = 0;
+    let completionError: string | undefined;
+    let output: string | undefined;
+
+    try {
+      output = await measureAsync('llm:completion', () =>
+        withRetry(() => {
+          retryCount++;
+          return deps.requestCompletion(data);
+        }),
+        { featureId: data.featureId },
+      );
+      retryCount = Math.max(0, retryCount - 1);
+    } catch (error) {
+      retryCount = Math.max(0, retryCount - 1);
+      completionError = error instanceof Error ? error.message : String(error);
+      throw error;
+    } finally {
+      const durationMs = Math.round(performance.now() - start);
+      const config = await deps.getLlmConfig();
+      const truncateMsg = (msg: { role: string; content: string }) => ({
+        role: msg.role,
+        content: msg.content.slice(0, 200),
+      });
+      const historyEntry: LlmHistoryEntry = {
+        featureId: data.featureId,
+        model: config.model,
+        messages: data.messages.map(truncateMsg),
+        response: (output ?? '').slice(0, 500),
+        inputTokens: deps.countTokens(serializeMessages(data.messages)),
+        outputTokens: deps.countTokens(output ?? ''),
+        durationMs,
+        timestamp: Date.now(),
+        retryCount,
+        ...(completionError ? { error: completionError } : {}),
+      };
+      void appendLlmHistoryEntry(historyEntry);
+    }
+
     const inputText = serializeMessages(data.messages);
     const usage: TokenUsage = {
       featureId: data.featureId,
@@ -622,7 +668,7 @@ export function registerMessageHandlers(
   });
 
   register('getRecommendations', async ({ data }) => {
-    return deps.getRecommendations(data);
+    return measureAsync('recommendation:pipeline', () => deps.getRecommendations(data));
   });
 
   register('getExtractionPlan', async ({ data }) => {
@@ -658,6 +704,61 @@ export function registerMessageHandlers(
     const usage = await deps.getTokenUsageRecords();
     const threshold = toPeriodThreshold(data.period, Date.now());
     return usage.filter((record) => record.timestamp >= threshold);
+  });
+
+  register('getDebugState', async () => {
+    const toggles = await getFeatureToggles();
+    const status = await getSubscriptionStatus();
+    const config = await getLlmConfig();
+    const mode = await getFilterMode();
+    const domains = await getWhitelistedDomains();
+
+    const features: Record<string, { enabled: boolean; gated: boolean }> = {};
+    for (const featureId of ALL_FEATURES) {
+      const enabled = toggles[featureId as keyof typeof toggles] ?? false;
+      const gated = (PREMIUM_FEATURES as readonly string[]).includes(featureId) && status.tier === 'free';
+      features[featureId] = { enabled, gated };
+    }
+
+    return {
+      features,
+      llmConfigured: validateLlmConfig(config),
+      filterMode: mode,
+      domainCount: domains.length,
+      subscriptionTier: status.tier,
+    };
+  });
+
+  register('getLlmHistory', async ({ data }) => {
+    const entries = await getLlmHistory();
+    const sorted = [...entries].reverse();
+    if (data.limit !== undefined && data.limit > 0) {
+      return sorted.slice(0, data.limit);
+    }
+    return sorted;
+  });
+
+  register('getPerformanceMetrics', async ({ data }) => {
+    const entries = await getPerformanceMetrics();
+    const sorted = [...entries].reverse();
+    if (data.limit !== undefined && data.limit > 0) {
+      return sorted.slice(0, data.limit);
+    }
+    return sorted;
+  });
+
+  register('getDebugLogs', async () => {
+    return debugLogs.getValue();
+  });
+
+  register('openDebugPanel', async () => {
+    const debugPanelUrl = chrome.runtime.getURL('/debug-panel.html');
+    const existing = await chrome.tabs.query({ url: debugPanelUrl });
+    if (existing[0]?.id) {
+      await chrome.tabs.update(existing[0].id, { active: true });
+    } else {
+      await chrome.tabs.create({ url: debugPanelUrl, active: false });
+    }
   });
 }
 

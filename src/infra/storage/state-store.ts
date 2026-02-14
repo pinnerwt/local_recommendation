@@ -18,6 +18,8 @@ import {
   scorerCheckpoint,
   backendUrl,
   debugMode,
+  llmHistory,
+  performanceMetrics,
 } from './settings.ts';
 import {
   licenseToken,
@@ -30,6 +32,8 @@ import type {
   FeatureId,
   FeatureToggles,
   LlmConfig,
+  LlmHistoryEntry,
+  PerformanceMetric,
   TokenUsage,
   UserSignal,
 } from '../messaging/contracts.ts';
@@ -288,4 +292,33 @@ export async function getDebugMode(): Promise<boolean> {
 
 export async function setDebugMode(enabled: boolean): Promise<void> {
   await debugMode.setValue(enabled);
+}
+
+const LLM_HISTORY_CAP = 100;
+const PERF_METRICS_CAP = 200;
+
+export async function appendLlmHistoryEntry(entry: LlmHistoryEntry): Promise<void> {
+  const existing = await llmHistory.getValue();
+  const merged = [...existing, entry];
+  const trimmed = merged.length > LLM_HISTORY_CAP
+    ? merged.slice(merged.length - LLM_HISTORY_CAP)
+    : merged;
+  await llmHistory.setValue(trimmed);
+}
+
+export async function appendPerformanceMetric(metric: PerformanceMetric): Promise<void> {
+  const existing = await performanceMetrics.getValue();
+  const merged = [...existing, metric];
+  const trimmed = merged.length > PERF_METRICS_CAP
+    ? merged.slice(merged.length - PERF_METRICS_CAP)
+    : merged;
+  await performanceMetrics.setValue(trimmed);
+}
+
+export async function getLlmHistory(): Promise<LlmHistoryEntry[]> {
+  return llmHistory.getValue();
+}
+
+export async function getPerformanceMetrics(): Promise<PerformanceMetric[]> {
+  return performanceMetrics.getValue();
 }

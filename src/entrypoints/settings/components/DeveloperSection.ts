@@ -1,6 +1,7 @@
 export interface DeveloperDeps {
   getDebugMode: () => Promise<boolean>;
   setDebugMode: (enabled: boolean) => Promise<void>;
+  openDebugPanel: () => Promise<void>;
 }
 
 export function createDeveloperSection(deps: DeveloperDeps) {
@@ -19,6 +20,10 @@ export function createDeveloperSection(deps: DeveloperDeps) {
     async toggle(enabled: boolean): Promise<void> {
       debugEnabled = enabled;
       await deps.setDebugMode(enabled);
+    },
+
+    async openDebugPanel(): Promise<void> {
+      await deps.openDebugPanel();
     },
   };
 }

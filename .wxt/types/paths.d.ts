@@ -7,6 +7,7 @@ declare module "wxt/browser" {
     | "/"
     | "/background.js"
     | "/content-scripts/content.js"
+    | "/debug-panel.html"
     | "/icons/active-128.png"
     | "/icons/active-16.png"
     | "/icons/active-32.png"

@@ -1,10 +1,13 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
+import { createLogger } from '../../infra/logging/logger.ts';
 import type { FeedItem } from '../../features/discovery-feed/feed-loader.ts';
 import { toCardViewModel, type CardViewModel } from '../../features/discovery-feed/micro-insight-card.ts';
 import { assembleFeed, getPage } from '../../features/discovery-feed/feed-assembly.ts';
 import { FeedSignalReporter } from '../../features/discovery-feed/feed-signals.ts';
 import { mapRecommendationsToFeedItems } from './feed-mapping.ts';
+
+const log = createLogger('content:newtab');
 
 // ── Signal Reporter ──────────────────────────────────────────────────
 
@@ -110,7 +113,8 @@ export default function App() {
         const feed = assembleFeed(items);
         setAssembled(feed);
         setLoadState('loaded');
-      } catch {
+      } catch (error) {
+        log.error('feed load failed', error);
         if (!cancelled) setLoadState('error');
       }
     }

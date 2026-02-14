@@ -164,6 +164,7 @@ export function createSectionDeps(sectionId: SectionId, send: SendMessageFn): Se
       return {
         getDebugMode,
         setDebugMode,
+        openDebugPanel: async () => { await send('openDebugPanel'); },
       };
   }
 }

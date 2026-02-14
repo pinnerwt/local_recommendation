@@ -1,4 +1,7 @@
 import type { FeedItem } from './feed-loader.ts';
+import { createLogger } from '../../infra/logging/logger.ts';
+
+const log = createLogger('feature:discovery-feed');
 
 export interface FeedSignalDeps {
   reportSignal: (signal: {
@@ -26,8 +29,8 @@ export class FeedSignalReporter {
         topics: item.topics,
         url: item.url,
       })
-      .catch(() => {
-        return;
+      .catch((error) => {
+        log.error('feed signal reporting failed', error);
       });
   }
 }

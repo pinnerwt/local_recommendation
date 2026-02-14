@@ -74,6 +74,34 @@ export interface TokenUsage {
   timestamp: number;
 }
 
+export interface LlmHistoryEntry {
+  featureId: string;
+  model: string;
+  messages: Array<{ role: string; content: string }>;
+  response: string;
+  inputTokens: number;
+  outputTokens: number;
+  durationMs: number;
+  timestamp: number;
+  error?: string;
+  retryCount: number;
+}
+
+export interface PerformanceMetric {
+  operation: string;
+  durationMs: number;
+  metadata?: Record<string, unknown>;
+  timestamp: number;
+}
+
+export interface DebugState {
+  features: Record<string, { enabled: boolean; gated: boolean }>;
+  llmConfigured: boolean;
+  filterMode: 'whitelist' | 'blacklist';
+  domainCount: number;
+  subscriptionTier: string;
+}
+
 // ── Protocol Map ─────────────────────────────────────────────────────
 
 export interface ProtocolMap {
@@ -126,6 +154,13 @@ export interface ProtocolMap {
   // Tab management
   openBackgroundTab(data: { url: string }): void;
   openSettings(): void;
+
+  // Debug panel
+  getDebugState(): DebugState;
+  getLlmHistory(data: { limit?: number }): LlmHistoryEntry[];
+  getPerformanceMetrics(data: { limit?: number }): PerformanceMetric[];
+  getDebugLogs(): Array<{ level: string; component: string; message: string; data?: unknown; timestamp: number }>;
+  openDebugPanel(): void;
 }
 
 // ── Messaging Instance ───────────────────────────────────────────────

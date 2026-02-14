@@ -8,7 +8,7 @@
 **YES — absolutely.** This is a fully-structured WXT Chrome Extension (MV3) with:
 - ✅ Built output at `.output/chrome-mv3-dev/`
 - ✅ Service worker declared in `manifest.json`
-- ✅ 601 passing tests across 39 files
+- ✅ 669 passing tests across 45 files
 - ✅ All 8 features from `examples.md` implemented and working
 
 ---
@@ -274,9 +274,31 @@ chrome.alarms.getAll(alarms => console.log(alarms));
 
 ## Debugging Infrastructure
 
-### No Built-in Logging
+### Structured Logging
 
-**The codebase has ZERO `console.log` statements.** All errors are silently swallowed with `catch {}` blocks.
+The codebase uses a structured logging system via `createLogger(component)` from `src/infra/logging/logger.ts`. Logs are stored in a ring buffer in session storage (`session:debugLogs`, max 500 entries) and can be viewed in the **Debug Panel**.
+
+```typescript
+import { createLogger } from '../../infra/logging/logger.ts';
+
+const log = createLogger('my-feature');
+log.info('Feature activated', { domain: 'example.com' });
+log.error('LLM call failed', { error: err.message });
+```
+
+**Debug Mode**: Toggle in Settings → Developer section. When enabled, logs also print to `console.log` for DevTools inspection.
+
+### Debug Panel
+
+Access via **Settings → Developer → "Open Debug Panel"** or navigate to the extension's `debug-panel.html`.
+
+| Tab | What It Shows |
+|---|---|
+| **Logs** | Recent log entries, filterable by level (info/warn/error) and component |
+| **Active Features** | Feature toggles, subscription tier, LLM config status, domain filter mode |
+| **Storage** | Full dump of chrome.storage.local and session data |
+| **LLM History** | Request/response log with model, duration, token count, retry count, status |
+| **Performance** | `measureAsync` metrics with min/max/avg/p95 stats and recent entries |
 
 ### Chrome DevTools Access Points
 
@@ -287,6 +309,7 @@ chrome.alarms.getAll(alarms => console.log(alarms));
 | **Sidepanel** | Right-click sidepanel → Inspect |
 | **Options Page** | Right-click on options page → Inspect |
 | **New Tab (Discovery Feed)** | F12 on new tab |
+| **Debug Panel** | Settings → Developer → "Open Debug Panel", then F12 |
 | **Offscreen Document** | Not directly inspectable (runs headless workers) |
 
 ### WXT Dev Mode Features
@@ -351,6 +374,9 @@ chrome.storage.local.get('userSignals', (data) => console.log(data));
 | `session:muteUntil` | `Record<domain, timestamp>` | Temporary domain mutes |
 | `session:recommendationCheckpoint` | `{stage, data}` | Recommendation pipeline state |
 | `session:scorerCheckpoint` | `{batchIndex, scored}` | Scorer checkpoint |
+| `session:debugLogs` | `LogEntry[]` | Ring buffer of structured log entries (max 500) |
+| `session:llmHistory` | `LlmHistoryEntry[]` | LLM request/response history (max 100) |
+| `session:performanceMetrics` | `PerformanceMetric[]` | Timing metrics from `measureAsync` (max 200) |
 | `chat-messages` | `ChatMessage[]` | Sidepanel chat history |
 
 ---
@@ -431,35 +457,55 @@ console.log('Section score:', score, 'for topic:', sectionTopic);
 
 ---
 
-## Adding Debug Logging (Recommended)
+## Adding Debug Logging
 
-Since there's no built-in logging, you can add it yourself:
+Use the built-in structured logger:
 
-### Quick Debug Helper
-
-Add to `src/infra/debug.ts`:
 ```typescript
-const DEBUG = true; // Toggle this
+import { createLogger } from '../../infra/logging/logger.ts';
 
-export function debug(component: string, ...args: unknown[]): void {
-  if (DEBUG) {
-    console.log(`[${component}]`, ...args);
-  }
-}
+const log = createLogger('your-component');
+
+log.info('Something happened', { key: 'value' });
+log.warn('Potential issue', { count: 42 });
+log.error('Failed to process', { error: err.message });
 ```
 
-Then use in features:
-```typescript
-import { debug } from '../../infra/debug.ts';
+Logs are stored in session storage and viewable in the **Debug Panel** (Settings → Developer → "Open Debug Panel").
 
-debug('predictive-preload', 'Predictions:', predictions);
+### Error Handling with Retry
+
+For transient failures (network errors, rate limits), use `withRetry`:
+
+```typescript
+import { withRetry } from '../../infra/retry.ts';
+
+const result = await withRetry(() => fetchData(), {
+  maxAttempts: 3,       // default: 3
+  baseDelayMs: 1000,    // default: 1000
+  maxDelayMs: 10000,    // default: 10000
+});
 ```
+
+### Performance Measurement
+
+Track async operation timing with `measureAsync`:
+
+```typescript
+import { measureAsync } from '../../infra/performance/measure.ts';
+
+const result = await measureAsync('my-operation', async () => {
+  return await doExpensiveWork();
+}, { feature: 'my-feature' });
+```
+
+Metrics are stored in session storage and viewable in the Debug Panel's **Performance** tab.
 
 ---
 
 ## Test Suite
 
-The project has **601 passing tests** across 39 files.
+The project has **669 passing tests** across 45 files.
 
 ### Run All Tests
 ```bash
@@ -491,6 +537,7 @@ All features have co-located test files:
 | **Options** | Settings page | `src/entrypoints/options/App.tsx` |
 | **New Tab** | Discovery feed | `src/entrypoints/newtab/App.tsx` |
 | **Offscreen** | Headless worker for background jobs | `src/entrypoints/offscreen/main.ts` |
+| **Debug Panel** | Debug state, logs, LLM history, perf metrics | `src/entrypoints/debug-panel/App.tsx` |
 
 ### Feature Registration
 
@@ -567,28 +614,18 @@ Output: `.output/chrome-mv3.zip` (ready for Chrome Web Store)
 
 ## Next Steps
 
-### Recommended Enhancements
+### Completed Enhancements
 
-1. **Add Debug Logging Infrastructure**
-   - Create `src/infra/debug.ts`
-   - Add toggle in Settings
-   - Instrument key features
+1. ✅ **Debug Logging Infrastructure** — `createLogger(component)` with ring buffer storage, debug mode toggle in Settings → Developer
+2. ✅ **Debug Panel** — Unlisted extension page with 5 tabs: Logs, Active Features, Storage Inspector, LLM History, Performance Metrics. Access via Settings → Developer → "Open Debug Panel"
+3. ✅ **Better Error Handling** — `withRetry<T>()` with exponential backoff for transient failures; silent `catch {}` blocks replaced with `log.error()` calls
+4. ✅ **Performance Monitoring** — `measureAsync<T>()` tracks LLM latency, bootstrap time, recommendation pipeline duration; viewable in Debug Panel
 
-2. **Create Debug Panel**
-   - Show active features
-   - Display current storage state
-   - View recent messages
-   - LLM request/response history
+### Remaining Enhancements
 
-3. **Better Error Handling**
-   - Replace `catch {}` with error logging
-   - Show user-friendly error messages
-   - Add retry mechanisms
-
-4. **Performance Monitoring**
-   - Track LLM latency
-   - Measure feature activation time
-   - Monitor token usage
+- **End-to-end integration tests** with Playwright for manual QA scenarios
+- **User-facing error toasts** for failed LLM calls (currently logged but not surfaced to UI)
+- **Token usage alerts** when approaching subscription limits
 
 ---
 
