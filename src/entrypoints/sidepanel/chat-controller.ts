@@ -199,8 +199,11 @@ export const QUICK_ACTIONS: Array<{ label: string; prompt: string }> = [
   { label: 'Translate this page', prompt: 'Translate this page' },
 ];
 
+export type DomainStateReason = 'unsupported-page' | 'no-tab' | 'error' | null;
+
 export interface DomainState {
   domain: string | null;
+  reason: DomainStateReason;
   whitelisted: boolean;
   muted: boolean;
   loading: boolean;
@@ -208,6 +211,7 @@ export interface DomainState {
 
 export const INITIAL_DOMAIN_STATE: DomainState = {
   domain: null,
+  reason: null,
   whitelisted: false,
   muted: false,
   loading: true,
@@ -223,17 +227,17 @@ export async function loadDomainState(deps: DomainStateDeps): Promise<DomainStat
   try {
     const tabs = await deps.queryActiveTab();
     const tab = tabs[0];
-    if (!tab?.url) return { ...INITIAL_DOMAIN_STATE, loading: false };
+    if (!tab?.url) return { domain: null, reason: 'no-tab', whitelisted: false, muted: false, loading: false };
 
     let hostname: string;
     try {
       const parsed = new URL(tab.url);
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        return { domain: null, whitelisted: false, muted: false, loading: false };
+        return { domain: null, reason: 'unsupported-page', whitelisted: false, muted: false, loading: false };
       }
       hostname = parsed.hostname;
     } catch {
-      return { ...INITIAL_DOMAIN_STATE, loading: false };
+      return { domain: null, reason: 'unsupported-page', whitelisted: false, muted: false, loading: false };
     }
 
     const [whitelisted, muted] = await Promise.all([
@@ -241,9 +245,54 @@ export async function loadDomainState(deps: DomainStateDeps): Promise<DomainStat
       deps.isDomainMuted(hostname),
     ]);
 
-    return { domain: hostname, whitelisted, muted, loading: false };
+    return { domain: hostname, reason: null, whitelisted, muted, loading: false };
   } catch {
-    return { ...INITIAL_DOMAIN_STATE, loading: false };
+    return { domain: null, reason: 'error', whitelisted: false, muted: false, loading: false };
+  }
+}
+
+export type DomainStripView =
+  | { kind: 'loading' }
+  | { kind: 'resolved'; domain: string; whitelisted: boolean; muted: boolean }
+  | { kind: 'unsupported' }
+  | { kind: 'no-tab' }
+  | { kind: 'error' };
+
+interface ChromeEvent<T extends (...args: never[]) => void> {
+  addListener(callback: T): void;
+  removeListener(callback: T): void;
+}
+
+export interface TabListenerDeps {
+  onActivated: ChromeEvent<(...args: unknown[]) => void>;
+  onUpdated: ChromeEvent<(...args: unknown[]) => void>;
+  refresh: () => void;
+}
+
+export function setupTabListeners(deps: TabListenerDeps): () => void {
+  const onActivated = () => deps.refresh();
+  const onUpdated = (...args: unknown[]) => {
+    const changeInfo = args[1] as { url?: string } | undefined;
+    if (changeInfo?.url) deps.refresh();
+  };
+  deps.onActivated.addListener(onActivated);
+  deps.onUpdated.addListener(onUpdated);
+  return () => {
+    deps.onActivated.removeListener(onActivated);
+    deps.onUpdated.removeListener(onUpdated);
+  };
+}
+
+export function getDomainStripView(state: DomainState): DomainStripView {
+  if (state.loading) return { kind: 'loading' };
+  if (state.domain) {
+    return { kind: 'resolved', domain: state.domain, whitelisted: state.whitelisted, muted: state.muted };
+  }
+  switch (state.reason) {
+    case 'unsupported-page': return { kind: 'unsupported' };
+    case 'no-tab': return { kind: 'no-tab' };
+    case 'error': return { kind: 'error' };
+    default: return { kind: 'no-tab' };
   }
 }
 

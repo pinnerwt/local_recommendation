@@ -5,6 +5,8 @@ import {
   formatTimestamp,
   getMessageStyle,
   getStatusBadgeStyle,
+  getDomainStripView,
+  setupTabListeners,
   loadDomainState,
   QUICK_ACTIONS,
   INITIAL_DOMAIN_STATE,
@@ -275,19 +277,27 @@ export default function App() {
   }, [refreshDomainState]);
 
   useEffect(() => {
+    return setupTabListeners({
+      onActivated: chrome.tabs.onActivated,
+      onUpdated: chrome.tabs.onUpdated,
+      refresh: () => void refreshDomainState(),
+    });
+  }, [refreshDomainState]);
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [state.messages.length]);
 
   async function handleToggleDomain() {
     if (!domainState.domain) return;
     const nowWhitelisted = await sendMessage('toggleDomain', { domain: domainState.domain });
-    setDomainState((prev) => ({ ...prev, whitelisted: nowWhitelisted, muted: false }));
+    setDomainState((prev) => ({ ...prev, whitelisted: nowWhitelisted, muted: false, reason: null }));
   }
 
   async function handleMuteDomain() {
     if (!domainState.domain) return;
     await sendMessage('muteDomain', { domain: domainState.domain, durationMs: 3_600_000 });
-    setDomainState((prev) => ({ ...prev, muted: true }));
+    setDomainState((prev) => ({ ...prev, muted: true, reason: null }));
   }
 
   function handleOpenSettings() {
@@ -337,30 +347,61 @@ export default function App() {
         </button>
       </div>
 
-      {domainState.domain && !domainState.loading && (
-        <div style={panelStyles.domainStrip}>
-          <span style={panelStyles.domainName}>{domainState.domain}</span>
-          <div style={panelStyles.domainActions}>
-            <button
-              onClick={handleToggleDomain}
-              style={{
-                ...panelStyles.domainButton,
-                backgroundColor: domainState.whitelisted ? '#ef4444' : '#22c55e',
-              }}
-            >
-              {domainState.whitelisted ? 'Disable' : 'Enable'}
-            </button>
-            {domainState.whitelisted && !domainState.muted && (
-              <button
-                onClick={handleMuteDomain}
-                style={{ ...panelStyles.domainButton, backgroundColor: '#f59e0b' }}
-              >
-                Mute 1h
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      <div style={panelStyles.domainStrip}>
+        {(() => {
+          const view = getDomainStripView(domainState);
+          switch (view.kind) {
+            case 'loading':
+              return (
+                <span style={{ fontSize: 12, color: '#9ca3af' }}>
+                  <span style={{ ...panelStyles.streamingDot, animation: 'pulse 1.2s ease-in-out infinite', marginRight: 6 }} />
+                  Detecting page...
+                </span>
+              );
+            case 'resolved':
+              return (
+                <>
+                  <span style={panelStyles.domainName}>{view.domain}</span>
+                  <div style={panelStyles.domainActions}>
+                    <button
+                      onClick={handleToggleDomain}
+                      style={{
+                        ...panelStyles.domainButton,
+                        backgroundColor: view.whitelisted ? '#ef4444' : '#22c55e',
+                      }}
+                    >
+                      {view.whitelisted ? 'Disable' : 'Enable'}
+                    </button>
+                    {view.whitelisted && !view.muted && (
+                      <button
+                        onClick={handleMuteDomain}
+                        style={{ ...panelStyles.domainButton, backgroundColor: '#f59e0b' }}
+                      >
+                        Mute 1h
+                      </button>
+                    )}
+                  </div>
+                </>
+              );
+            case 'unsupported':
+              return <span style={{ fontSize: 12, color: '#9ca3af' }}>Not available on this page</span>;
+            case 'no-tab':
+              return <span style={{ fontSize: 12, color: '#9ca3af' }}>No active tab detected</span>;
+            case 'error':
+              return (
+                <>
+                  <span style={{ fontSize: 12, color: '#ef4444' }}>Could not detect page</span>
+                  <button
+                    onClick={() => void refreshDomainState()}
+                    style={{ ...panelStyles.domainButton, backgroundColor: '#6b7280' }}
+                  >
+                    Retry
+                  </button>
+                </>
+              );
+          }
+        })()}
+      </div>
 
       {state.messages.length === 0 ? (
         <div style={panelStyles.emptyState}>
