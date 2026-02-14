@@ -40,6 +40,17 @@ mock.module('../../infra/logging/logger.ts', () => ({
   }),
 }));
 
+const measureAsyncCalls: Array<{ op: string; meta?: unknown }> = [];
+mock.module('../../infra/performance/measure.ts', () => ({
+  measureAsync: async (op: string, fn: () => Promise<unknown>, meta?: unknown) => {
+    measureAsyncCalls.push({ op, meta });
+    return fn();
+  },
+  _getBuffer: () => [],
+  _clearBuffer: () => {},
+  _flushBuffer: async () => {},
+}));
+
 type BootstrapDeps = {
   isDomainWhitelisted: (domain: string) => Promise<boolean>;
   isDomainMuted: (domain: string) => Promise<boolean>;
@@ -389,6 +400,40 @@ describe('content bootstrap', () => {
         expected,
       );
     });
+  });
+
+  it('wraps bootstrap with measureAsync for bootstrap:total and bootstrap:activateAll', async () => {
+    const { deps } = createDeps();
+    measureAsyncCalls.length = 0;
+
+    await bootstrapContentScript(deps);
+
+    const ops = measureAsyncCalls.map((c) => c.op);
+    expect(ops).toContain('bootstrap:total');
+    expect(ops).toContain('bootstrap:activateAll');
+  });
+
+  it('measureAsync bootstrap:total includes domain metadata', async () => {
+    const { deps } = createDeps();
+    measureAsyncCalls.length = 0;
+
+    await bootstrapContentScript(deps);
+
+    const totalCall = measureAsyncCalls.find((c) => c.op === 'bootstrap:total');
+    expect(totalCall).toBeDefined();
+    expect(totalCall!.meta).toEqual({ domain: 'example.com' });
+  });
+
+  it('measureAsync bootstrap:activateAll includes domain and featureCount metadata', async () => {
+    const { deps } = createDeps();
+    measureAsyncCalls.length = 0;
+
+    await bootstrapContentScript(deps);
+
+    const activateCall = measureAsyncCalls.find((c) => c.op === 'bootstrap:activateAll');
+    expect(activateCall).toBeDefined();
+    expect((activateCall!.meta as Record<string, unknown>).domain).toBe('example.com');
+    expect(typeof (activateCall!.meta as Record<string, unknown>).featureCount).toBe('number');
   });
 
   it('enables breathing light when enableBreathingLight message is received', async () => {

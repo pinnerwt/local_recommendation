@@ -174,12 +174,12 @@ async function refreshLicenseFromBackend(
   }
 
   try {
-    const response = await fetch(`${backend}/api/v1/license/validate`, {
+    const response = await withRetry(() => fetch(`${backend}/api/v1/license/validate`, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
       },
-    });
+    }));
 
     if (response.status === 401) {
       const freeStatus = createFreeStatus();
@@ -524,7 +524,7 @@ export function registerMessageHandlers(
         return { checkoutUrl: '' };
       }
 
-      const response = await fetch(`${backend}/api/v1/checkout/create`, {
+      const response = await withRetry(() => fetch(`${backend}/api/v1/checkout/create`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -535,7 +535,7 @@ export function registerMessageHandlers(
           plan: data.plan,
           email: data.email,
         }),
-      });
+      }));
 
       if (!response.ok) {
         return { checkoutUrl: '' };
@@ -557,12 +557,12 @@ export function registerMessageHandlers(
         return { portalUrl: '' };
       }
 
-      const response = await fetch(`${backend}/api/v1/billing-portal`, {
+      const response = await withRetry(() => fetch(`${backend}/api/v1/billing-portal`, {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${token}`,
         },
-      });
+      }));
 
       if (!response.ok) {
         return { portalUrl: '' };

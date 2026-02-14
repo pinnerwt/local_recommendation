@@ -293,6 +293,149 @@ describe('background message handlers', () => {
     expect(result).toHaveLength(1);
     expect(result[0]?.featureId).toBe('web-summaries');
   });
+
+  it('getDebugState returns aggregated feature states and config', async () => {
+    const handler = handlers.getDebugState;
+    expect(handler).toBeDefined();
+
+    const result = await handler!({ data: undefined as never });
+
+    expect(result).toHaveProperty('features');
+    expect(result).toHaveProperty('llmConfigured');
+    expect(result).toHaveProperty('filterMode');
+    expect(result).toHaveProperty('domainCount');
+    expect(result).toHaveProperty('subscriptionTier');
+    expect(typeof result.llmConfigured).toBe('boolean');
+    expect(typeof result.domainCount).toBe('number');
+    expect(typeof result.subscriptionTier).toBe('string');
+  });
+
+  it('getLlmHistory returns array and supports empty state', async () => {
+    const handler = handlers.getLlmHistory;
+    expect(handler).toBeDefined();
+
+    const result = await handler!({ data: {} });
+
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it('getLlmHistory respects limit parameter', async () => {
+    const handler = handlers.getLlmHistory;
+    expect(handler).toBeDefined();
+
+    const result = await handler!({ data: { limit: 5 } });
+
+    expect(Array.isArray(result)).toBe(true);
+    expect(result.length).toBeLessThanOrEqual(5);
+  });
+
+  it('getPerformanceMetrics returns array and supports empty state', async () => {
+    const handler = handlers.getPerformanceMetrics;
+    expect(handler).toBeDefined();
+
+    const result = await handler!({ data: {} });
+
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it('getPerformanceMetrics respects limit parameter', async () => {
+    const handler = handlers.getPerformanceMetrics;
+    expect(handler).toBeDefined();
+
+    const result = await handler!({ data: { limit: 10 } });
+
+    expect(Array.isArray(result)).toBe(true);
+    expect(result.length).toBeLessThanOrEqual(10);
+  });
+
+  it('getDebugLogs returns array of log entries', async () => {
+    const handler = handlers.getDebugLogs;
+    expect(handler).toBeDefined();
+
+    const result = await handler!({ data: undefined as never });
+
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it('openDebugPanel creates background tab with debug panel URL', async () => {
+    const handler = handlers.openDebugPanel;
+    expect(handler).toBeDefined();
+
+    const tabsQueryMock = mock(async () => []);
+    const tabsCreateMock = mock(async () => ({ id: 42 }));
+    (chrome.tabs as Record<string, unknown>).query = tabsQueryMock;
+    (chrome.tabs as Record<string, unknown>).create = tabsCreateMock;
+
+    await handler!({ data: undefined as never });
+
+    expect(tabsQueryMock).toHaveBeenCalledWith({
+      url: 'chrome-extension://test-id/debug-panel.html',
+    });
+    expect(tabsCreateMock).toHaveBeenCalledWith({
+      url: 'chrome-extension://test-id/debug-panel.html',
+      active: false,
+    });
+  });
+
+  it('openDebugPanel activates existing tab if already open', async () => {
+    const handler = handlers.openDebugPanel;
+    expect(handler).toBeDefined();
+
+    const tabsQueryMock = mock(async () => [{ id: 10 }]);
+    const tabsCreateMock = mock(async () => ({ id: 99 }));
+    const tabsUpdateMock = mock(async () => ({}));
+    (chrome.tabs as Record<string, unknown>).query = tabsQueryMock;
+    (chrome.tabs as Record<string, unknown>).create = tabsCreateMock;
+    (chrome.tabs as Record<string, unknown>).update = tabsUpdateMock;
+
+    await handler!({ data: undefined as never });
+
+    expect(tabsUpdateMock).toHaveBeenCalledWith(10, { active: true });
+    expect(tabsCreateMock).not.toHaveBeenCalled();
+  });
+
+  it('requestCompletion records LlmHistoryEntry to session storage', async () => {
+    const handler = handlers.requestCompletion;
+    expect(handler).toBeDefined();
+
+    const payload: CompletionRequest = {
+      featureId: 'web-summaries',
+      stream: false,
+      messages: [{ role: 'user', content: 'Summarize this page' }],
+    };
+
+    await handler!({ data: payload });
+    // Allow fire-and-forget appendLlmHistoryEntry to flush
+    await new Promise((r) => setTimeout(r, 50));
+
+    const historyHandler = handlers.getLlmHistory;
+    const history = await historyHandler!({ data: {} });
+
+    expect(history.length).toBeGreaterThanOrEqual(1);
+    const entry = history[0]!;
+    expect(entry.featureId).toBe('web-summaries');
+    expect(entry.model).toBe('gpt-test');
+    expect(typeof entry.durationMs).toBe('number');
+    expect(entry.retryCount).toBe(0);
+    expect(entry.error).toBeUndefined();
+  });
+
+  it('getRecommendations wraps with measureAsync (returns result unchanged)', async () => {
+    const handler = handlers.getRecommendations;
+    expect(handler).toBeDefined();
+
+    const context: BrowsingContext = {
+      url: 'https://focus.dev',
+      domain: 'focus.dev',
+      title: 'Focus',
+      topics: ['focus'],
+    };
+
+    const result = await handler!({ data: context });
+
+    expect(result).toHaveLength(1);
+    expect(result[0]!.title).toBe('Deep Work');
+  });
 });
 
 describe('stream handler', () => {
