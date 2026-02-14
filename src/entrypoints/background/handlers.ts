@@ -627,13 +627,14 @@ export function registerMessageHandlers(
       const config = await deps.getLlmConfig();
       const truncateMsg = (msg: { role: string; content: string }) => ({
         role: msg.role,
-        content: msg.content.slice(0, 200),
+        content: msg.content.length > 200 ? msg.content.slice(0, 200) + '...' : msg.content,
       });
+      const rawResponse = output ?? '';
       const historyEntry: LlmHistoryEntry = {
         featureId: data.featureId,
         model: config.model,
         messages: data.messages.map(truncateMsg),
-        response: (output ?? '').slice(0, 500),
+        response: rawResponse.length > 500 ? rawResponse.slice(0, 500) + '...' : rawResponse,
         inputTokens: deps.countTokens(serializeMessages(data.messages)),
         outputTokens: deps.countTokens(output ?? ''),
         durationMs,

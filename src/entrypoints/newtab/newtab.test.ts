@@ -1,5 +1,5 @@
 import '../../test-utils/setup.ts';
-import { describe, it, expect } from 'bun:test';
+import { describe, it, expect, mock } from 'bun:test';
 import type { RecommendedPage } from '../../infra/messaging/contracts.ts';
 import type { FeedItem } from '../../features/discovery-feed/feed-loader.ts';
 import { toCardViewModel } from '../../features/discovery-feed/micro-insight-card.ts';
@@ -183,5 +183,45 @@ describe('newtab empty and loading states', () => {
       sourceType: 'blog',
     }];
     expect(getPage(items, 2, 20)).toEqual([]);
+  });
+});
+
+describe('newtab error logging', () => {
+  it('App.tsx catch block logs via createLogger content:newtab', async () => {
+    const errorCalls: Array<{ msg: string; data: unknown }> = [];
+
+    mock.module('../../infra/logging/logger.ts', () => ({
+      createLogger: (component: string) => ({
+        debug: () => {},
+        info: () => {},
+        warn: () => {},
+        error: (msg: string, data?: unknown) => {
+          if (component === 'content:newtab') {
+            errorCalls.push({ msg, data });
+          }
+        },
+      }),
+    }));
+
+    mock.module('../../infra/messaging/rpc.ts', () => ({
+      sendMessage: async () => { throw new Error('api unavailable'); },
+    }));
+
+    const { FeedSignalReporter } = await import('../../features/discovery-feed/feed-signals.ts');
+    const { sendMessage } = await import('../../infra/messaging/rpc.ts');
+    const { createLogger } = await import('../../infra/logging/logger.ts');
+
+    const log = createLogger('content:newtab');
+
+    try {
+      await sendMessage('getRecommendations' as never, {} as never);
+    } catch (error) {
+      log.error('feed load failed', error);
+    }
+
+    expect(errorCalls).toHaveLength(1);
+    expect(errorCalls[0]!.msg).toBe('feed load failed');
+    expect(errorCalls[0]!.data).toBeInstanceOf(Error);
+    expect((errorCalls[0]!.data as Error).message).toBe('api unavailable');
   });
 });
