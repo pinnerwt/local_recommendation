@@ -67,11 +67,11 @@ The background service worker SHALL register tab-based icon update listeners but
 
 #### Scenario: Icon updates on tab activation
 - **WHEN** the user switches to a different tab
-- **THEN** the extension icon SHALL update to active or inactive based on the tab's domain whitelist status
+- **THEN** the extension icon SHALL update to active or inactive based on the tab's domain activation status (respecting the current filter mode)
 
 #### Scenario: Icon updates on tab URL change
 - **WHEN** a tab's URL changes
-- **THEN** the extension icon SHALL update to active or inactive based on the new domain's whitelist status
+- **THEN** the extension icon SHALL update to active or inactive based on the new domain's activation status (respecting the current filter mode)
 
 #### Scenario: No action.onClicked listener registered
 - **WHEN** `registerIconToggle()` is called
@@ -108,8 +108,9 @@ The `DomainState` type SHALL include a `reason` field that distinguishes why `do
 - **THEN** it SHALL return `domain: null` with `reason: 'error'`
 
 #### Scenario: Domain resolved successfully
-- **WHEN** `loadDomainState()` successfully resolves the active tab hostname and queries whitelist/mute status
+- **WHEN** `loadDomainState()` successfully resolves the active tab hostname and queries domain activation and mute status
 - **THEN** it SHALL return the resolved `domain` with `reason: null`
+- **THEN** `whitelisted` SHALL reflect whether the domain is active under the current filter mode (true in whitelist mode if whitelisted, true in blacklist mode if not blacklisted)
 
 ### Requirement: Side panel domain strip always renders when side panel is open
 The side panel SHALL always display the domain strip area below the header, regardless of whether domain resolution succeeded or failed. The strip content SHALL vary based on domain state.
