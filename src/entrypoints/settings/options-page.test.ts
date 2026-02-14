@@ -78,8 +78,8 @@ function createMockSendMessage() {
 }
 
 describe('SECTION_DEFINITIONS', () => {
-  it('defines exactly 7 sections', () => {
-    expect(SECTION_DEFINITIONS).toHaveLength(7);
+  it('defines exactly 8 sections', () => {
+    expect(SECTION_DEFINITIONS).toHaveLength(8);
   });
 
   it('each section has id and title', () => {
@@ -101,6 +101,7 @@ describe('SECTION_DEFINITIONS', () => {
       'breathing-light',
       'extraction-plans',
       'token-usage',
+      'developer',
     ]);
   });
 

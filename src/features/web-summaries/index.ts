@@ -1,10 +1,12 @@
 import type { FeatureModule } from '../../infra/ui/feature-registry.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
+import { createLogger } from '../../infra/logging/logger.ts';
 import { LiveThread } from './live-thread.ts';
 import { detectSearchQuery } from './query-detector.ts';
 import { summarizeQuery, type SummarizerDeps } from './summarizer.ts';
 
 let panelElement: HTMLDivElement | null = null;
+const log = createLogger('feature:web-summaries');
 
 function extractSearchResults(): Array<{ url: string; title: string }> {
   const googleLinks = [...document.querySelectorAll('a:has(h3)')].map((anchor) => ({
@@ -96,11 +98,12 @@ const webSummariesModule: FeatureModule = {
           featureId: 'web-summaries',
         });
 
-        try {
-          return JSON.parse(response);
-        } catch {
-          return { bullets: [], sources: [] };
-        }
+         try {
+           return JSON.parse(response);
+         } catch (e) {
+           log.error('summarization response parsing failed', e);
+           return { bullets: [], sources: [] };
+         }
       },
     };
 

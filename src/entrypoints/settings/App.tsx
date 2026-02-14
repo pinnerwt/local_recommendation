@@ -26,6 +26,7 @@ import {
   aggregateUsage,
   type TokenUsageEntry,
 } from './components/TokenUsageSection.ts';
+import { createDeveloperSection } from './components/DeveloperSection.ts';
 import { PREMIUM_FEATURES } from '../../infra/subscription/constants.ts';
 import type { SubscriptionStatus } from '../../infra/subscription/types.ts';
 import { SubscriptionSectionUI } from './sections/SubscriptionSection.tsx';
@@ -597,6 +598,47 @@ function TokenUsageUI() {
   );
 }
 
+function DeveloperUI() {
+  const controllerRef = useRef(
+    createDeveloperSection(createSectionDeps('developer', sendMessage)),
+  );
+  const [debugMode, setDebugMode] = useState(false);
+
+  useEffect(() => {
+    void controllerRef.current.load().then(setDebugMode);
+  }, []);
+
+  return (
+    <div style={styles.fieldGroup}>
+      <div style={styles.toggleRow}>
+        <span style={styles.toggleLabel}>Debug Mode</span>
+        <button
+          type="button"
+          onClick={async () => {
+            const next = !debugMode;
+            await controllerRef.current.toggle(next);
+            setDebugMode(controllerRef.current.getDebugMode());
+          }}
+          style={{
+            ...styles.toggle,
+            backgroundColor: debugMode ? '#3b82f6' : '#9ca3af',
+          }}
+        >
+          <span
+            style={{
+              ...styles.toggleKnob,
+              transform: debugMode ? 'translateX(18px)' : 'translateX(2px)',
+            }}
+          />
+        </button>
+      </div>
+      <p style={{ fontSize: 12, color: '#6b7280', margin: '8px 0 0 0' }}>
+        When enabled, verbose debug logs are written to session storage for post-mortem inspection.
+      </p>
+    </div>
+  );
+}
+
 const SECTION_COMPONENTS: Record<SectionId, () => React.JSX.Element> = {
   subscription: SubscriptionSectionUI,
   'llm-config': LlmConfigUI,
@@ -605,6 +647,7 @@ const SECTION_COMPONENTS: Record<SectionId, () => React.JSX.Element> = {
   'breathing-light': BreathingLightUI,
   'extraction-plans': ExtractionPlansUI,
   'token-usage': TokenUsageUI,
+  developer: DeveloperUI,
 };
 
 export default function App() {

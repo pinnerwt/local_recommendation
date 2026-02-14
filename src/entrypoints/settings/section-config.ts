@@ -1,11 +1,16 @@
+import { createLogger } from '../../infra/logging/logger.ts';
 import type { LlmConfigDeps } from './components/LlmConfigSection.ts';
 import type { FeatureId, FeatureTogglesDeps } from './components/FeatureTogglesSection.ts';
 import type { DomainFilterDeps } from './components/DomainFilterSection.ts';
 import type { ColorPickerDeps } from './components/ColorPickerSection.ts';
 import type { ExtractionPlanDeps } from './components/ExtractionPlanSection.ts';
 import type { TokenUsageDeps } from './components/TokenUsageSection.ts';
+import type { DeveloperDeps } from './components/DeveloperSection.ts';
 import type { ProtocolMap } from '../../infra/messaging/contracts.ts';
 import type { SubscriptionStatus } from '../../infra/subscription/types.ts';
+import { getDebugMode, setDebugMode } from '../../infra/storage/state-store.ts';
+
+const log = createLogger('settings:section');
 
 export type SectionId =
   | 'subscription'
@@ -25,6 +30,7 @@ export const SECTION_DEFINITIONS: Array<{ id: SectionId; title: string }> = [
   { id: 'breathing-light', title: 'Breathing Light' },
   { id: 'extraction-plans', title: 'Extraction Plans' },
   { id: 'token-usage', title: 'Token Usage' },
+  { id: 'developer', title: 'Developer' },
 ];
 
 export interface SubscriptionDeps {
@@ -60,6 +66,7 @@ export type SectionDepsMap = {
   'breathing-light': ColorPickerDeps;
   'extraction-plans': ExtractionPlanDeps;
   'token-usage': TokenUsageDeps;
+  developer: DeveloperDeps;
 };
 
 export function createSectionDeps<K extends SectionId>(sectionId: K, send: SendMessageFn): SectionDepsMap[K];
@@ -125,14 +132,15 @@ export function createSectionDeps(sectionId: SectionId, send: SendMessageFn): Se
           const domains = await send('getWhitelistedDomains');
           const plans: Array<{ domain: string; plan: object; createdAt: number }> = [];
           for (const domain of domains) {
-            try {
-              const plan = await send('getExtractionPlan', { domain });
-              if (plan) {
-                plans.push({ domain, plan: plan as object, createdAt: 0 });
-              }
-            } catch {
-              continue;
-            }
+             try {
+               const plan = await send('getExtractionPlan', { domain });
+               if (plan) {
+                 plans.push({ domain, plan: plan as object, createdAt: 0 });
+               }
+             } catch (e) {
+               log.error('extraction plan loading failed', e);
+               continue;
+             }
           }
           return plans;
         },
@@ -151,6 +159,11 @@ export function createSectionDeps(sectionId: SectionId, send: SendMessageFn): Se
             outputTokens: entry.outputTokens,
           }));
         },
+      };
+    case 'developer':
+      return {
+        getDebugMode,
+        setDebugMode,
       };
   }
 }

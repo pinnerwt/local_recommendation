@@ -1,8 +1,12 @@
+import { createLogger } from '../../infra/logging/logger.ts';
+
 export interface DetectedInput {
   element: string;
   platform: string;
   threadContext: string;
 }
+
+const log = createLogger('feature:auto-interactions');
 
 const PLATFORM_SELECTORS: Record<string, string[]> = {
   github: ['textarea[name="comment[body]"]', 'textarea.js-comment-field'],
@@ -18,7 +22,8 @@ export function detectPlatform(url: string): string | null {
 
   try {
     hostname = new URL(url).hostname;
-  } catch {
+  } catch (e) {
+    log.error('reply detection failed', e);
     return null;
   }
 

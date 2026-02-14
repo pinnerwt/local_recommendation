@@ -1,6 +1,10 @@
 import '../../test-utils/setup.ts';
 import { describe, it, expect, beforeEach, mock } from 'bun:test';
 import {
+  createDeveloperSection,
+  type DeveloperDeps,
+} from './components/DeveloperSection.ts';
+import {
   createLlmConfigSection,
   maskApiKey,
 } from './components/LlmConfigSection.ts';
@@ -335,5 +339,53 @@ describe('TokenUsageSection', () => {
     ]);
 
     expect(result.byFeature['web-summaries']).toEqual({ input: 4, output: 6 });
+  });
+});
+
+describe('DeveloperSection', () => {
+  function makeDeps(overrides?: Partial<DeveloperDeps>): DeveloperDeps {
+    return {
+      getDebugMode: async () => false,
+      setDebugMode: async () => {},
+      ...overrides,
+    };
+  }
+
+  it('load returns current debug mode state', async () => {
+    const section = createDeveloperSection(makeDeps({ getDebugMode: async () => true }));
+    const enabled = await section.load();
+    expect(enabled).toBe(true);
+    expect(section.getDebugMode()).toBe(true);
+  });
+
+  it('load defaults to false', async () => {
+    const section = createDeveloperSection(makeDeps());
+    const enabled = await section.load();
+    expect(enabled).toBe(false);
+  });
+
+  it('toggle persists debug mode change', async () => {
+    const setDebugMode = mock(async () => {});
+    const section = createDeveloperSection(makeDeps({ setDebugMode }));
+
+    await section.load();
+    await section.toggle(true);
+
+    expect(setDebugMode).toHaveBeenCalledWith(true);
+    expect(section.getDebugMode()).toBe(true);
+  });
+
+  it('toggle off after on', async () => {
+    const setDebugMode = mock(async () => {});
+    const section = createDeveloperSection(
+      makeDeps({ getDebugMode: async () => true, setDebugMode }),
+    );
+
+    await section.load();
+    expect(section.getDebugMode()).toBe(true);
+
+    await section.toggle(false);
+    expect(setDebugMode).toHaveBeenCalledWith(false);
+    expect(section.getDebugMode()).toBe(false);
   });
 });

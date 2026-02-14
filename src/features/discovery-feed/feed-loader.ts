@@ -15,13 +15,17 @@ export interface FeedLoaderDeps {
   cacheFeed: (items: FeedItem[]) => Promise<void>;
 }
 
+import { createLogger } from '../../infra/logging/logger.ts';
+
 const MAX_CACHE_AGE_MS = 60 * 60 * 1000;
+const log = createLogger('feature:discovery-feed');
 
 async function refreshInBackground(deps: FeedLoaderDeps): Promise<void> {
   try {
     const freshItems = await deps.getRecommendations();
     await deps.cacheFeed(freshItems);
-  } catch {
+  } catch (e) {
+    log.error('feed refresh failed', e);
     return;
   }
 }
@@ -38,7 +42,8 @@ export async function loadFeed(deps: FeedLoaderDeps): Promise<FeedItem[]> {
     const freshItems = await deps.getRecommendations();
     await deps.cacheFeed(freshItems);
     return freshItems;
-  } catch {
+  } catch (e) {
+    log.error('feed loading failed', e);
     return [];
   }
 }

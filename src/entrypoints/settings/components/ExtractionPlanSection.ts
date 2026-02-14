@@ -1,8 +1,12 @@
+import { createLogger } from '../../../infra/logging/logger.ts';
+
 export interface ExtractionPlanDeps {
   loadPlans: () => Promise<Array<{ domain: string; plan: object; createdAt: number }>>;
   savePlan: (domain: string, plan: object) => Promise<void>;
   deletePlan: (domain: string) => Promise<void>;
 }
+
+const log = createLogger('settings:section');
 
 export interface ExtractionPlanEntry {
   domain: string;
@@ -35,7 +39,8 @@ export function validatePlanJson(json: string): { valid: boolean; error?: string
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
-  } catch {
+  } catch (e) {
+    log.error('extraction plan JSON parsing failed', e);
     return { valid: false, error: 'Malformed JSON' };
   }
 

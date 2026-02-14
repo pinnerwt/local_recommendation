@@ -1,3 +1,4 @@
+import { createLogger } from '../../infra/logging/logger.ts';
 import { OpenAiCompatibleClient } from '../../infra/llm/client.ts';
 import {
   getFeatureToggles,
@@ -17,6 +18,8 @@ import { RecommendationFilter } from '../../infra/recommendation/filter.ts';
 import { RecommendationPipeline } from '../../infra/recommendation/pipeline.ts';
 import { RecommendationScorer } from '../../infra/recommendation/scorer.ts';
 import { initializeOffscreenWiring } from '../../infra/offscreen/offscreen-wiring.ts';
+
+const log = createLogger('infra:offscreen');
 
 void initializeOffscreenWiring({
   getLlmConfig,
@@ -60,11 +63,12 @@ void initializeOffscreenWiring({
               stream: false,
               messages: [{ role: 'user', content: prompt }],
             });
-            const parsed = Number.parseFloat(response);
-            scores.push(Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : 0.5);
-          } catch {
-            scores.push(0.5);
-          }
+             const parsed = Number.parseFloat(response);
+             scores.push(Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : 0.5);
+           } catch (e) {
+             log.error('LLM scoring failed', e);
+             scores.push(0.5);
+           }
         }
         return scores;
       },

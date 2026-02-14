@@ -1,5 +1,6 @@
 import type { FeatureModule } from '../../infra/ui/feature-registry.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
+import { createLogger } from '../../infra/logging/logger.ts';
 import { AttentionScoreTracker } from './attention-score.ts';
 import { DistractionDetector } from './distraction-detector.ts';
 import { Highlighter } from './highlighter.ts';
@@ -16,6 +17,7 @@ let highlighter: Highlighter | null = null;
 let detector: DistractionDetector | null = null;
 
 let cachedEmbedding: Record<string, number> | null = null;
+const log = createLogger('feature:content-filter');
 
 const sectionScores = new Map<
   string,
@@ -64,7 +66,8 @@ const STOPWORDS = new Set([
 function toDomain(url: string): string {
   try {
     return new URL(url).hostname;
-  } catch {
+  } catch (e) {
+    log.error('domain extraction failed', e);
     return '';
   }
 }

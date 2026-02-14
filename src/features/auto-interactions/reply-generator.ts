@@ -1,3 +1,4 @@
+import { createLogger } from '../../infra/logging/logger.ts';
 import type { ToneProfile } from './tone-profiler.ts';
 
 export interface ReplyGeneratorDeps {
@@ -20,6 +21,8 @@ export interface GenerateReplyParams {
   maxLength?: number;
 }
 
+const log = createLogger('feature:auto-interactions');
+
 export class ReplyGenerator {
   constructor(
     private readonly deps: ReplyGeneratorDeps,
@@ -38,13 +41,14 @@ export class ReplyGenerator {
       });
 
       if (typeof maxLength === 'number' && reply.length > maxLength) {
-        return reply.slice(0, maxLength);
-      }
+       return reply.slice(0, maxLength);
+       }
 
-      return reply;
-    } catch {
-      return '';
-    }
+       return reply;
+     } catch (e) {
+       log.error('reply generation failed', e);
+       return '';
+     }
   }
 
   async regenerate(params: GenerateReplyParams): Promise<string> {

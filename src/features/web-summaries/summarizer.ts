@@ -21,7 +21,10 @@ export interface SummarizerDeps {
   ) => Promise<SummarizedResult>;
 }
 
+import { createLogger } from '../../infra/logging/logger.ts';
+
 const MAX_SOURCES = 5;
+const log = createLogger('feature:web-summaries');
 
 export async function summarizeQuery(
   query: string,
@@ -36,11 +39,12 @@ export async function summarizeQuery(
         return {
           url: result.url,
           title: result.title,
-          content,
-        } satisfies SourceContent;
-      } catch {
-        return null;
-      }
+           content,
+         } satisfies SourceContent;
+       } catch (e) {
+         log.error('summarization failed', e);
+         return null;
+       }
     }),
   );
 

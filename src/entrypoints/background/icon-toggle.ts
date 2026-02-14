@@ -1,6 +1,9 @@
 /// <reference types="chrome-types" />
 
 import { isDomainWhitelisted } from '../../infra/storage/state-store.ts';
+import { createLogger } from '../../infra/logging/logger.ts';
+
+const log = createLogger('bg:icons');
 
 const ACTIVE_ICON = { path: { 16: '/icons/active-16.png', 32: '/icons/active-32.png' } };
 const INACTIVE_ICON = { path: { 16: '/icons/inactive-16.png', 32: '/icons/inactive-32.png' } };
@@ -8,7 +11,8 @@ const INACTIVE_ICON = { path: { 16: '/icons/inactive-16.png', 32: '/icons/inacti
 export function extractDomain(url: string): string | null {
   try {
     return new URL(url).hostname;
-  } catch {
+  } catch (e) {
+    log.error('icon toggle failed', e);
     return null;
   }
 }

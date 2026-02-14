@@ -260,8 +260,10 @@ export async function loadDomainState(deps: DomainStateDeps): Promise<DomainStat
       deps.isDomainMuted(hostname),
     ]);
 
+    domainLog.debug('domain resolved', { domain: hostname, whitelisted, muted });
     return { domain: hostname, reason: null, whitelisted, muted, loading: false };
-  } catch {
+  } catch (e) {
+    domainLog.error('domain resolution failed', e);
     return { domain: null, reason: 'error', whitelisted: false, muted: false, loading: false };
   }
 }

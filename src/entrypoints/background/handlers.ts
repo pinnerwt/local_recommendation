@@ -484,7 +484,8 @@ export function registerMessageHandlers(
         licenseToken: payload.license_token,
         status,
       };
-    } catch {
+    } catch (e) {
+      log.error('activateTrial failed', e);
       return {
         licenseToken: await getLicenseToken(),
         status: await getSubscriptionStatus(),
@@ -502,7 +503,8 @@ export function registerMessageHandlers(
 
       const { status } = await refreshLicenseFromBackend(cachedStatus, backend);
       return status;
-    } catch {
+    } catch (e) {
+      log.error('refreshLicense failed', e);
       return cachedStatus;
     }
   });
@@ -532,12 +534,13 @@ export function registerMessageHandlers(
         return { checkoutUrl: '' };
       }
 
-      const payload = await response.json() as BackendCheckoutResponse;
-      return { checkoutUrl: payload.checkout_url };
-    } catch {
-      return { checkoutUrl: '' };
-    }
-  });
+       const payload = await response.json() as BackendCheckoutResponse;
+       return { checkoutUrl: payload.checkout_url };
+     } catch (e) {
+       log.error('getCheckoutUrl failed', e);
+       return { checkoutUrl: '' };
+     }
+   });
 
   register('getBillingPortalUrl', async () => {
     try {
@@ -558,12 +561,13 @@ export function registerMessageHandlers(
         return { portalUrl: '' };
       }
 
-      const payload = await response.json() as BackendBillingPortalResponse;
-      return { portalUrl: payload.portal_url };
-    } catch {
-      return { portalUrl: '' };
-    }
-  });
+       const payload = await response.json() as BackendBillingPortalResponse;
+       return { portalUrl: payload.portal_url };
+     } catch (e) {
+       log.error('getBillingPortalUrl failed', e);
+       return { portalUrl: '' };
+     }
+   });
 
   register('getSettings', async () => {
     const llm = await getLlmConfig();
@@ -714,14 +718,15 @@ export async function fetchPageContent(
       return results?.[0]?.result ?? null;
     });
 
-    const result = await execScript(tab.id);
-    if (!result) return null;
+     const result = await execScript(tab.id);
+     if (!result) return null;
 
-    return { url: tab.url, title: result.title, content: result.text };
-  } catch {
-    return null;
-  }
-}
+     return { url: tab.url, title: result.title, content: result.text };
+   } catch (e) {
+     log.error('failed to fetch page content', e);
+     return null;
+   }
+ }
 
 async function handleStreamRequest(
   deps: StreamHandlerDeps,
@@ -729,18 +734,24 @@ async function handleStreamRequest(
   message: unknown,
 ): Promise<void> {
   try {
+    const msg = message as { messages: CompletionRequest['messages']; featureId: CompletionRequest['featureId'] };
+    streamLog.info('stream request received', { featureId: msg.featureId });
+
     const config = await deps.getLlmConfig();
 
     if (!validateLlmConfig(config)) {
+      streamLog.warn('LLM not configured, rejecting stream request');
       port.postMessage({ type: 'error', data: 'LLM not configured. Please set your API key, URL, and model in Settings.' });
       port.postMessage({ type: 'done' });
       return;
     }
 
     const client = deps.createClient?.(config) ?? new OpenAiCompatibleClient(config);
-    const msg = message as { messages: CompletionRequest['messages']; featureId: CompletionRequest['featureId'] };
 
     const pageContent = await fetchPageContent(deps);
+    if (pageContent) {
+      streamLog.debug('page context attached', { url: pageContent.url, contentLength: pageContent.content.length });
+    }
     const messagesWithContext = pageContent
       ? [buildPageContextMessage(pageContent), ...msg.messages]
       : msg.messages;
@@ -766,9 +777,11 @@ async function handleStreamRequest(
     const session = client.streamCompletion(request, callbacks);
 
     port.onDisconnect.addListener(() => {
+      streamLog.info('stream port disconnected, cancelling session');
       session.cancel();
     });
   } catch (error: unknown) {
+    streamLog.error('stream handler failed', error);
     const errMsg = error instanceof Error ? error.message : 'Stream failed';
     port.postMessage({ type: 'error', data: errMsg });
     port.postMessage({ type: 'done' });
