@@ -1,6 +1,7 @@
 import type { ChatMessage } from '../../features/browser-agent/chat-state.ts';
 import { ChatState } from '../../features/browser-agent/chat-state.ts';
 import type { TaskStep } from '../../features/browser-agent/intent-parser.ts';
+import { stripThinkTags } from '../../infra/llm/strip-think-tags.ts';
 
 export interface UIMessage {
   id: string;
@@ -89,7 +90,7 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
 
     stream.onChunk((chunk: string) => {
       accumulated += chunk;
-      contentOverrides.set(assistantMsg.id, accumulated);
+      contentOverrides.set(assistantMsg.id, stripThinkTags(accumulated));
       deps.onStateChange();
     });
 

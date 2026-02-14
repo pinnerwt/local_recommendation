@@ -1,4 +1,4 @@
-import { registerMessageHandlers } from './handlers.ts';
+import { registerMessageHandlers, registerStreamHandler, createStreamHandlerDeps } from './handlers.ts';
 import { registerIconToggle } from './icon-toggle.ts';
 import { JobScheduler } from '../../infra/jobs/scheduler.ts';
 import { OffscreenManager } from '../../infra/offscreen/offscreen-manager.ts';
@@ -165,5 +165,6 @@ export default defineBackground(() => {
   });
 
   registerMessageHandlers();
+  registerStreamHandler(createStreamHandlerDeps());
   registerIconToggle();
 });

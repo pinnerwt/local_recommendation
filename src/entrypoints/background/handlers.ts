@@ -54,8 +54,13 @@ import { FREE_FEATURES, ALL_FEATURES } from '../../infra/subscription/constants.
 import type { SubscriptionStatus, SubscriptionTier } from '../../infra/subscription/types.ts';
 import {
   OpenAiCompatibleClient,
+  validateLlmConfig,
   type StreamSession,
+  type StreamCallbacks,
 } from '../../infra/llm/client.ts';
+import { handleStreamPorts as rpcHandleStreamPorts } from '../../infra/messaging/rpc.ts';
+import type { StreamPortHandler } from '../../infra/messaging/rpc.ts';
+import type { LlmConfig } from '../../infra/messaging/contracts.ts';
 import { TokenCounter } from '../../infra/llm/token-counter.ts';
 import { RecommendationPipeline } from '../../infra/recommendation/pipeline.ts';
 import { CandidateGenerator } from '../../infra/recommendation/candidate-gen.ts';
@@ -644,4 +649,122 @@ export function registerMessageHandlers(
     const threshold = toPeriodThreshold(data.period, Date.now());
     return usage.filter((record) => record.timestamp >= threshold);
   });
+}
+
+// ── Stream Port Handler ──────────────────────────────────────────────
+
+export interface StreamableClient {
+  streamCompletion(request: CompletionRequest, callbacks?: StreamCallbacks): StreamSession;
+}
+
+export interface StreamHandlerDeps {
+  getLlmConfig: () => Promise<LlmConfig>;
+  handleStreamPorts: (portName: string, handler: StreamPortHandler) => void;
+  createClient?: (config: LlmConfig) => StreamableClient;
+  queryActiveTabs?: () => Promise<Array<{ id?: number; url?: string }>>;
+  executeScript?: (tabId: number) => Promise<{ title: string; text: string } | null>;
+}
+
+export function createStreamHandlerDeps(): StreamHandlerDeps {
+  return {
+    getLlmConfig,
+    handleStreamPorts: rpcHandleStreamPorts,
+  };
+}
+
+export function registerStreamHandler(deps: StreamHandlerDeps): void {
+  deps.handleStreamPorts('browser-agent-stream', (port, message) => {
+    void handleStreamRequest(deps, port, message);
+  });
+}
+
+const PAGE_CONTENT_LIMIT = 8000;
+
+export function buildPageContextMessage(pageInfo: { url: string; title: string; content: string }): { role: 'system'; content: string } {
+  let content = pageInfo.content;
+  let truncated = false;
+  if (content.length > PAGE_CONTENT_LIMIT) {
+    content = content.slice(0, PAGE_CONTENT_LIMIT);
+    truncated = true;
+  }
+  const text = `You are a helpful browser assistant. The user is currently viewing this webpage:\n\nURL: ${pageInfo.url}\nTitle: ${pageInfo.title}\n\nPage Content:\n${content}${truncated ? '\n\n[Content truncated at 8,000 characters]' : ''}`;
+  return { role: 'system' as const, content: text };
+}
+
+export async function fetchPageContent(
+  deps: Pick<StreamHandlerDeps, 'queryActiveTabs' | 'executeScript'>
+): Promise<{ url: string; title: string; content: string } | null> {
+  try {
+    const queryTabs = deps.queryActiveTabs ?? (() => chrome.tabs.query({ active: true, currentWindow: true }));
+    const tabs = await queryTabs();
+    const tab = tabs[0];
+    if (!tab?.id || !tab.url) return null;
+
+    const execScript = deps.executeScript ?? (async (tabId: number) => {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => ({ title: document.title, text: document.body?.innerText ?? '' }),
+      });
+      return results?.[0]?.result ?? null;
+    });
+
+    const result = await execScript(tab.id);
+    if (!result) return null;
+
+    return { url: tab.url, title: result.title, content: result.text };
+  } catch {
+    return null;
+  }
+}
+
+async function handleStreamRequest(
+  deps: StreamHandlerDeps,
+  port: { postMessage: (msg: unknown) => void; onDisconnect: { addListener: (fn: () => void) => void } },
+  message: unknown,
+): Promise<void> {
+  try {
+    const config = await deps.getLlmConfig();
+
+    if (!validateLlmConfig(config)) {
+      port.postMessage({ type: 'error', data: 'LLM not configured. Please set your API key, URL, and model in Settings.' });
+      port.postMessage({ type: 'done' });
+      return;
+    }
+
+    const client = deps.createClient?.(config) ?? new OpenAiCompatibleClient(config);
+    const msg = message as { messages: CompletionRequest['messages']; featureId: CompletionRequest['featureId'] };
+
+    const pageContent = await fetchPageContent(deps);
+    const messagesWithContext = pageContent
+      ? [buildPageContextMessage(pageContent), ...msg.messages]
+      : msg.messages;
+
+    const request: CompletionRequest = {
+      messages: messagesWithContext,
+      featureId: msg.featureId,
+      stream: true,
+    };
+
+    const callbacks: StreamCallbacks = {
+      onChunk: (chunk: string) => {
+        port.postMessage({ type: 'chunk', data: chunk });
+      },
+      onDone: () => {
+        port.postMessage({ type: 'done' });
+      },
+      onError: (error: Error) => {
+        port.postMessage({ type: 'error', data: error.message });
+      },
+    };
+
+    const session = client.streamCompletion(request, callbacks);
+
+    port.onDisconnect.addListener(() => {
+      session.cancel();
+    });
+  } catch (error: unknown) {
+    const errMsg = error instanceof Error ? error.message : 'Stream failed';
+    port.postMessage({ type: 'error', data: errMsg });
+    port.postMessage({ type: 'done' });
+  }
 }

@@ -500,4 +500,48 @@ describe('ChatController', () => {
     controller.cancelExecution();
     expect(controller.getState().isStreaming).toBe(false);
   });
+
+  describe('think tag stripping', () => {
+    it('streaming chunks with <think> tags produce clean display content', () => {
+      controller.sendMessage('test');
+
+      const chunkHandler = mockStream.onChunk.mock.calls[0]![0] as (chunk: string) => void;
+      chunkHandler('<think>reasoning');
+      chunkHandler('</think>The answer');
+      chunkHandler(' is 42');
+
+      const state = controller.getState();
+      const assistantMsg = state.messages.find((m: UIMessage) => m.role === 'assistant');
+      expect(assistantMsg?.content).toBe('The answer is 42');
+    });
+
+    it('unclosed think tag during streaming is hidden', () => {
+      controller.sendMessage('test');
+
+      const chunkHandler = mockStream.onChunk.mock.calls[0]![0] as (chunk: string) => void;
+      chunkHandler('<think>still thinking...');
+
+      let state = controller.getState();
+      let assistantMsg = state.messages.find((m: UIMessage) => m.role === 'assistant');
+      expect(assistantMsg?.content).toBe('');
+
+      chunkHandler('</think>Final answer');
+
+      state = controller.getState();
+      assistantMsg = state.messages.find((m: UIMessage) => m.role === 'assistant');
+      expect(assistantMsg?.content).toBe('Final answer');
+    });
+
+    it('normal content without think tags is unaffected', () => {
+      controller.sendMessage('test');
+
+      const chunkHandler = mockStream.onChunk.mock.calls[0]![0] as (chunk: string) => void;
+      chunkHandler('Hello');
+      chunkHandler(' world');
+
+      const state = controller.getState();
+      const assistantMsg = state.messages.find((m: UIMessage) => m.role === 'assistant');
+      expect(assistantMsg?.content).toBe('Hello world');
+    });
+  });
 });

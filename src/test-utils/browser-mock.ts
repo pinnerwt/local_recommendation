@@ -91,8 +91,12 @@ export function setupBrowserMock() {
       query: async () => [],
       sendMessage: async () => {},
       create: async () => ({ id: 1 }),
+      update: async () => ({}),
       onUpdated: createEvent(),
       onActivated: createEvent(),
+    },
+    scripting: {
+      executeScript: async () => [],
     },
     action: { setIcon: async () => {}, onClicked: createEvent() },
     alarms: { create: () => {}, onAlarm: createEvent() },
