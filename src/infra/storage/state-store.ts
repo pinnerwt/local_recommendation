@@ -17,6 +17,7 @@ import {
   recommendationCheckpoint,
   scorerCheckpoint,
   backendUrl,
+  debugMode,
 } from './settings.ts';
 import {
   licenseToken,
@@ -279,4 +280,12 @@ export async function setScorerCheckpoint(
   checkpoint: { batchIndex: number; scored: ScoredCandidate[] },
 ): Promise<void> {
   await scorerCheckpoint.setValue(checkpoint);
+}
+
+export async function getDebugMode(): Promise<boolean> {
+  return debugMode.getValue();
+}
+
+export async function setDebugMode(enabled: boolean): Promise<void> {
+  await debugMode.setValue(enabled);
 }

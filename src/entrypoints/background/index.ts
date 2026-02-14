@@ -14,6 +14,9 @@ import {
 } from '../../infra/storage/state-store.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
 import { shouldRefreshLicense } from '../../infra/subscription/license.ts';
+import { createLogger } from '../../infra/logging/logger.ts';
+
+const log = createLogger('bg:alarms');
 
 export async function applyBreathingLightToTabs(tabUrl: string): Promise<void> {
   try {
@@ -23,7 +26,9 @@ export async function applyBreathingLightToTabs(tabUrl: string): Promise<void> {
         await chrome.tabs.sendMessage(tab.id, { type: 'enableBreathingLight' });
       }
     }
-  } catch {}
+  } catch (e) {
+    log.error('failed to apply breathing light', e);
+  }
 }
 
 type OffscreenReason = chrome.offscreen.CreateParameters['reasons'][number];
@@ -60,6 +65,7 @@ async function hasOffscreenDocument(url: string): Promise<boolean> {
 }
 
 export default defineBackground(() => {
+  log.info('side panel behavior configured');
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 
   chrome.runtime.onInstalled.addListener(() => {
@@ -68,26 +74,35 @@ export default defineBackground(() => {
 
   chrome.alarms.onAlarm.addListener(async (alarm) => {
     if (alarm.name === 'license-refresh') {
+      log.info('alarm fired', { name: alarm.name });
       try {
         await sendMessage('refreshLicense');
-      } catch {}
+      } catch (e) {
+        log.error('alarm handler failed', e);
+      }
     }
   });
 
   chrome.runtime.onStartup.addListener(async () => {
+    log.info('startup: checking license refresh');
     try {
       const status = await getSubscriptionStatus();
       if (shouldRefreshLicense(status)) {
         await sendMessage('refreshLicense');
       }
-    } catch {}
+    } catch (e) {
+      log.error('startup license check failed', e);
+    }
   });
 
   chrome.tabs.onUpdated.addListener(async (_tabId, changeInfo) => {
     if (changeInfo.url && changeInfo.url.includes('/success')) {
+      log.info('checkout success URL detected, refreshing license');
       try {
         await sendMessage('refreshLicense');
-      } catch {}
+      } catch (e) {
+        log.error('checkout detection failed', e);
+      }
     }
   });
 

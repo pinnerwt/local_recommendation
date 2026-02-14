@@ -31,6 +31,15 @@ mock.module('../../infra/ui/breathing-light.ts', () => ({
   },
 }));
 
+mock.module('../../infra/logging/logger.ts', () => ({
+  createLogger: () => ({
+    debug: mock(() => {}),
+    info: mock(() => {}),
+    warn: mock(() => {}),
+    error: mock(() => {}),
+  }),
+}));
+
 type BootstrapDeps = {
   isDomainWhitelisted: (domain: string) => Promise<boolean>;
   isDomainMuted: (domain: string) => Promise<boolean>;

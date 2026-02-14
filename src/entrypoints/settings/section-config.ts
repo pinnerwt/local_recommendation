@@ -14,7 +14,8 @@ export type SectionId =
   | 'domain-filter'
   | 'breathing-light'
   | 'extraction-plans'
-  | 'token-usage';
+  | 'token-usage'
+  | 'developer';
 
 export const SECTION_DEFINITIONS: Array<{ id: SectionId; title: string }> = [
   { id: 'subscription', title: 'Subscription' },

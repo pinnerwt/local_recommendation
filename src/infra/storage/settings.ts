@@ -118,3 +118,20 @@ export const scorerCheckpoint = storage.defineItem<
 export const backendUrl = storage.defineItem<string>('local:backendUrl', {
   fallback: 'https://api.thisisallyouneed.app',
 });
+
+export interface DebugLogEntry {
+  level: string;
+  component: string;
+  message: string;
+  data?: unknown;
+  timestamp: number;
+}
+
+export const debugMode = storage.defineItem<boolean>('local:debugMode', {
+  fallback: false,
+});
+
+export const debugLogs = storage.defineItem<DebugLogEntry[]>(
+  'session:debugLogs',
+  { fallback: [] },
+);

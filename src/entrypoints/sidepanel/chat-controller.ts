@@ -2,6 +2,7 @@ import type { ChatMessage } from '../../features/browser-agent/chat-state.ts';
 import { ChatState } from '../../features/browser-agent/chat-state.ts';
 import type { TaskStep } from '../../features/browser-agent/intent-parser.ts';
 import { stripThinkTags } from '../../infra/llm/strip-think-tags.ts';
+import { createLogger } from '../../infra/logging/logger.ts';
 
 export interface UIMessage {
   id: string;
@@ -41,6 +42,7 @@ export interface ChatController {
 }
 
 export function createChatController(deps: ChatControllerDeps): ChatController {
+  const chatLog = createLogger('sidebar:chat');
   const chatState = new ChatState({
     loadSession: deps.loadSession,
     saveSession: deps.saveSession,
@@ -70,6 +72,7 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
     const trimmed = text.trim();
     if (trimmed.length === 0) return;
 
+    chatLog.info('user message sent', { length: trimmed.length });
     chatState.addMessage('user', trimmed);
     const assistantMsg = chatState.addMessage('assistant', '');
     contentOverrides.set(assistantMsg.id, '');
@@ -85,6 +88,7 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       .map((m) => ({ role: m.role, content: m.content }));
 
     stream.send({ messages: messagesForLlm, featureId: 'browser-agent' });
+    chatLog.info('stream started', { messageCount: messagesForLlm.length });
 
     let accumulated = '';
 
@@ -95,6 +99,7 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
     });
 
     stream.onDone(() => {
+      chatLog.info('stream completed', { responseLength: accumulated.length });
       isStreaming = false;
       currentStream = null;
       deps.onStateChange();
@@ -102,6 +107,7 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
     });
 
     stream.onError((err: string) => {
+      chatLog.error('stream error', { error: err });
       contentOverrides.set(assistantMsg.id, `Error: ${err}`);
       isStreaming = false;
       currentStream = null;
@@ -129,6 +135,7 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
 
   function cancelExecution(): void {
     if (currentStream) {
+      chatLog.info('stream cancelled by user');
       currentStream.disconnect();
       currentStream = null;
     }
@@ -225,19 +232,26 @@ export interface DomainStateDeps {
 }
 
 export async function loadDomainState(deps: DomainStateDeps): Promise<DomainState> {
+  const domainLog = createLogger('sidebar:domain');
   try {
+    domainLog.debug('resolving domain state');
     const tabs = await deps.queryActiveTab();
     const tab = tabs[0];
-    if (!tab?.url) return { domain: null, reason: 'no-tab', whitelisted: false, muted: false, loading: false };
+    if (!tab?.url) {
+      domainLog.debug('no active tab detected');
+      return { domain: null, reason: 'no-tab', whitelisted: false, muted: false, loading: false };
+    }
 
     let hostname: string;
     try {
       const parsed = new URL(tab.url);
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        domainLog.debug('unsupported page', { url: tab.url });
         return { domain: null, reason: 'unsupported-page', whitelisted: false, muted: false, loading: false };
       }
       hostname = parsed.hostname;
-    } catch {
+    } catch (e) {
+      domainLog.debug('URL parse failed, treating as unsupported');
       return { domain: null, reason: 'unsupported-page', whitelisted: false, muted: false, loading: false };
     }
 

@@ -1,6 +1,7 @@
 import { sendMessage } from '../../infra/messaging/rpc.ts';
 import { mountShadowRoot } from '../../infra/ui/shadow-root.ts';
 import { FeatureRegistry } from '../../infra/ui/feature-registry.ts';
+import { createLogger } from '../../infra/logging/logger.ts';
 import { BreathingLight } from '../../infra/ui/breathing-light.ts';
 import predictivePreload from '../../features/predictive-preload/index.ts';
 import webSummaries from '../../features/web-summaries/index.ts';
@@ -41,6 +42,8 @@ export interface BootstrapResult {
 
 let breathingLightListenerRegistered = false;
 
+const log = createLogger('content:bootstrap');
+
 export function registerBreathingLightListener(): void {
   if (breathingLightListenerRegistered) {
     return;
@@ -70,20 +73,25 @@ export async function bootstrapContentScript(
   const url = deps.getCurrentUrl();
   const domain = new URL(url).hostname;
 
+  log.info('checking domain whitelist', { domain });
   const whitelisted = await deps.isDomainWhitelisted(domain);
   if (!whitelisted) {
+    log.info('domain not whitelisted, skipping', { domain });
     return { activated: false };
   }
 
   const muted = await deps.isDomainMuted(domain);
   if (muted) {
+    log.info('domain muted, skipping', { domain });
     return { activated: false };
   }
 
   const { container } = deps.mountShadowRoot(document);
 
   const toggles = await deps.getFeatureToggles();
+  log.debug('fetching subscription status');
   const subscriptionStatus = await deps.getSubscriptionStatus();
+  log.debug('subscription status received', { tier: subscriptionStatus.tier });
   const mergedToggles = mergeTogglesWithEntitlements(toggles as FeatureToggles, subscriptionStatus);
   const registry = deps.createRegistry();
 
@@ -96,12 +104,14 @@ export async function bootstrapContentScript(
   registry.register(intentLabeling);
   registry.register(browserAgent);
 
+  log.info('activating features', { domain, toggleCount: Object.keys(mergedToggles).length });
   registry.activateAll(container, { url, domain }, mergedToggles as unknown as Record<string, boolean>);
 
   const reporter = deps.getSignalReporter();
   const collector = deps.createSignalCollector(reporter, { url, domain });
   collector.startDwellTracking(Date.now());
 
+  log.info('bootstrap complete', { domain, activeFeatures: registry.getActive() });
   return { activated: true, registry, collector };
 }
 

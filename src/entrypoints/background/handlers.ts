@@ -1,4 +1,5 @@
 import { onMessage as rpcOnMessage } from '../../infra/messaging/rpc.ts';
+import { createLogger } from '../../infra/logging/logger.ts';
 import type {
   BrowsingContext,
   CompletionRequest,
@@ -77,6 +78,8 @@ type MessageRegistrar = <K extends keyof ProtocolMap>(
   ) => Promise<ReturnType<ProtocolMap[K]>>,
 ) => void;
 
+const log = createLogger('bg:handlers');
+const streamLog = createLogger('bg:stream');
 const activeStreams = new Map<string, StreamSession>();
 
 function createJobId(prefix: string): string {
@@ -192,7 +195,8 @@ async function refreshLicenseFromBackend(
     const normalized = mapBackendToSubscriptionStatus(payload);
     await setSubscriptionStatus(normalized);
     return { status: normalized, success: true };
-  } catch {
+  } catch (e) {
+    log.error('backend license refresh failed', e);
     return { status: cachedStatus, success: false };
   }
 }
@@ -227,7 +231,8 @@ async function scoreCandidatesWithLlm(
       } else {
         results.push(0.5);
       }
-    } catch {
+    } catch (e) {
+      log.error('LLM scoring failed for candidate', e);
       results.push(0.5);
     }
   }
@@ -422,7 +427,8 @@ export function registerMessageHandlers(
       }
 
       return DEFAULT_SUBSCRIPTION_STATUS;
-    } catch {
+    } catch (e) {
+      log.error('getSubscriptionStatus failed', e);
       return DEFAULT_SUBSCRIPTION_STATUS;
     }
   });
