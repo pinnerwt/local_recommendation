@@ -46,17 +46,37 @@ The extension manifest SHALL declare the extension name as "This Is All You Need
 - **WHEN** `wxt.config.ts` is processed during build
 - **THEN** `manifest.name` SHALL be `"This Is All You Need"`
 
-#### Scenario: Popup HTML title
-- **WHEN** `src/entrypoints/popup/index.html` is loaded
-- **THEN** the `<title>` element SHALL contain `"This Is All You Need"`
-
-#### Scenario: Popup component heading
-- **WHEN** the popup `App` component renders
-- **THEN** the heading text SHALL be `"This Is All You Need"`
-
 #### Scenario: Options HTML title
 - **WHEN** `src/entrypoints/options/index.html` is loaded
 - **THEN** the `<title>` element SHALL contain `"This Is All You Need"`
+
+### Requirement: Toolbar icon opens side panel
+The extension SHALL open the side panel when the user clicks the toolbar icon, instead of showing a popup.
+
+#### Scenario: Side panel behavior configured on startup
+- **WHEN** the background service worker starts
+- **THEN** it SHALL call `chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`
+
+#### Scenario: Toolbar icon click opens side panel
+- **WHEN** the user clicks the extension's toolbar icon
+- **THEN** the side panel SHALL open (or gain focus if already open)
+- **THEN** no popup SHALL be displayed
+
+### Requirement: Background service worker registers icon toggle
+The background service worker SHALL register tab-based icon update listeners but SHALL NOT register an `action.onClicked` listener, since toolbar clicks now open the side panel.
+
+#### Scenario: Icon updates on tab activation
+- **WHEN** the user switches to a different tab
+- **THEN** the extension icon SHALL update to active or inactive based on the tab's domain whitelist status
+
+#### Scenario: Icon updates on tab URL change
+- **WHEN** a tab's URL changes
+- **THEN** the extension icon SHALL update to active or inactive based on the new domain's whitelist status
+
+#### Scenario: No action.onClicked listener registered
+- **WHEN** `registerIconToggle()` is called
+- **THEN** it SHALL NOT register a `chrome.action.onClicked` listener
+- **THEN** `handleIconClick` SHALL be removed or unexported
 
 ### Requirement: Extension description reflects product identity
 The extension manifest SHALL include a description consistent with the landing page branding.
