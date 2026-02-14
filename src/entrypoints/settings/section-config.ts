@@ -81,17 +81,14 @@ export function createSectionDeps(sectionId: SectionId, send: SendMessageFn): Se
         saveConfig: async (config: { url: string; apiKey: string; model: string }) => {
           await send('updateSettings', { llm: config });
         },
-        testConnection: async (_config: { url: string; apiKey: string; model: string }) => {
-          try {
-            await send('requestCompletion', {
-              messages: [{ role: 'user', content: 'test' }],
-              featureId: 'system',
-              maxTokens: 1,
-            });
-            return true;
-          } catch {
-            return false;
-          }
+        testConnection: async (config: { url: string; apiKey: string; model: string }) => {
+          await send('updateSettings', { llm: config });
+          await send('requestCompletion', {
+            messages: [{ role: 'user', content: 'test' }],
+            featureId: 'system',
+            maxTokens: 1,
+          });
+          return true;
         },
       };
     case 'feature-toggles':
