@@ -5,8 +5,12 @@ import {
   formatTimestamp,
   getMessageStyle,
   getStatusBadgeStyle,
+  QUICK_ACTIONS,
+  INITIAL_DOMAIN_STATE,
+  loadDomainState,
   type ChatController,
   type UIMessage,
+  type DomainStateDeps,
 } from './chat-controller.ts';
 
 describe('formatTimestamp', () => {
@@ -57,6 +61,89 @@ describe('getStatusBadgeStyle', () => {
 
   it('failed has red background', () => {
     expect(getStatusBadgeStyle('failed').backgroundColor).toBe('#ef4444');
+  });
+});
+
+describe('QUICK_ACTIONS', () => {
+  it('has exactly 4 default actions', () => {
+    expect(QUICK_ACTIONS).toHaveLength(4);
+  });
+
+  it('each action has label and prompt', () => {
+    for (const action of QUICK_ACTIONS) {
+      expect(typeof action.label).toBe('string');
+      expect(action.label.length).toBeGreaterThan(0);
+      expect(typeof action.prompt).toBe('string');
+      expect(action.prompt.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('includes summarize, extract, links, translate', () => {
+    const labels = QUICK_ACTIONS.map((a) => a.label);
+    expect(labels).toContain('Summarize this page');
+    expect(labels).toContain('Extract key points');
+    expect(labels).toContain('Find all links');
+    expect(labels).toContain('Translate this page');
+  });
+});
+
+describe('loadDomainState', () => {
+  function createDeps(overrides: Partial<DomainStateDeps> = {}): DomainStateDeps {
+    return {
+      queryActiveTab: mock(async () => [{ url: 'https://example.com/page' }]),
+      isDomainWhitelisted: mock(async () => false),
+      isDomainMuted: mock(async () => false),
+      ...overrides,
+    };
+  }
+
+  it('returns domain name from active tab', async () => {
+    const state = await loadDomainState(createDeps());
+    expect(state.domain).toBe('example.com');
+    expect(state.loading).toBe(false);
+  });
+
+  it('returns whitelisted true when domain is whitelisted', async () => {
+    const deps = createDeps({ isDomainWhitelisted: mock(async () => true) });
+    const state = await loadDomainState(deps);
+    expect(state.whitelisted).toBe(true);
+  });
+
+  it('returns muted true when domain is muted', async () => {
+    const deps = createDeps({ isDomainMuted: mock(async () => true) });
+    const state = await loadDomainState(deps);
+    expect(state.muted).toBe(true);
+  });
+
+  it('returns null domain for non-http tabs', async () => {
+    const deps = createDeps({
+      queryActiveTab: mock(async () => [{ url: 'chrome://settings' }]),
+    });
+    const state = await loadDomainState(deps);
+    expect(state.domain).toBeNull();
+  });
+
+  it('returns null domain when no active tab', async () => {
+    const deps = createDeps({
+      queryActiveTab: mock(async () => []),
+    });
+    const state = await loadDomainState(deps);
+    expect(state.domain).toBeNull();
+  });
+
+  it('returns null domain when tab has no URL', async () => {
+    const deps = createDeps({
+      queryActiveTab: mock(async () => [{}]),
+    });
+    const state = await loadDomainState(deps);
+    expect(state.domain).toBeNull();
+  });
+
+  it('initial state has loading true', () => {
+    expect(INITIAL_DOMAIN_STATE.loading).toBe(true);
+    expect(INITIAL_DOMAIN_STATE.domain).toBeNull();
+    expect(INITIAL_DOMAIN_STATE.whitelisted).toBe(false);
+    expect(INITIAL_DOMAIN_STATE.muted).toBe(false);
   });
 });
 

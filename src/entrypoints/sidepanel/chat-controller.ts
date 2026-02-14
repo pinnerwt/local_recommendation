@@ -192,6 +192,61 @@ export function getMessageStyle(
   }
 }
 
+export const QUICK_ACTIONS: Array<{ label: string; prompt: string }> = [
+  { label: 'Summarize this page', prompt: 'Summarize this page' },
+  { label: 'Extract key points', prompt: 'Extract key points' },
+  { label: 'Find all links', prompt: 'Find all links' },
+  { label: 'Translate this page', prompt: 'Translate this page' },
+];
+
+export interface DomainState {
+  domain: string | null;
+  whitelisted: boolean;
+  muted: boolean;
+  loading: boolean;
+}
+
+export const INITIAL_DOMAIN_STATE: DomainState = {
+  domain: null,
+  whitelisted: false,
+  muted: false,
+  loading: true,
+};
+
+export interface DomainStateDeps {
+  queryActiveTab: () => Promise<{ url?: string }[]>;
+  isDomainWhitelisted: (domain: string) => Promise<boolean>;
+  isDomainMuted: (domain: string) => Promise<boolean>;
+}
+
+export async function loadDomainState(deps: DomainStateDeps): Promise<DomainState> {
+  try {
+    const tabs = await deps.queryActiveTab();
+    const tab = tabs[0];
+    if (!tab?.url) return { ...INITIAL_DOMAIN_STATE, loading: false };
+
+    let hostname: string;
+    try {
+      const parsed = new URL(tab.url);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return { domain: null, whitelisted: false, muted: false, loading: false };
+      }
+      hostname = parsed.hostname;
+    } catch {
+      return { ...INITIAL_DOMAIN_STATE, loading: false };
+    }
+
+    const [whitelisted, muted] = await Promise.all([
+      deps.isDomainWhitelisted(hostname),
+      deps.isDomainMuted(hostname),
+    ]);
+
+    return { domain: hostname, whitelisted, muted, loading: false };
+  } catch {
+    return { ...INITIAL_DOMAIN_STATE, loading: false };
+  }
+}
+
 const STATUS_COLORS: Record<string, string> = {
   pending: '#9ca3af',
   running: '#3b82f6',

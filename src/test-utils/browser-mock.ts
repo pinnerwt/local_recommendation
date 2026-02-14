@@ -98,6 +98,7 @@ export function setupBrowserMock() {
     alarms: { create: () => {}, onAlarm: createEvent() },
     notifications: { create: async () => '', onClicked: createEvent() },
     offscreen: { createDocument: async () => {} },
+    sidePanel: { setPanelBehavior: async () => {} },
   };
 
   (globalThis as Record<string, unknown>).chrome = mockChrome;

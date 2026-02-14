@@ -7,7 +7,7 @@ import {
   muteDomain,
   isDomainMuted,
 } from '../../infra/storage/state-store.ts';
-import { extractDomain, handleIconClick, updateIconForTab } from './icon-toggle.ts';
+import { extractDomain, updateIconForTab } from './icon-toggle.ts';
 
 const defineBackgroundMock = <T>(factory: () => T): T => factory();
 (globalThis as Record<string, unknown>).defineBackground = defineBackgroundMock;
@@ -87,11 +87,6 @@ describe('Icon toggle', () => {
       ...(globalThis as Record<string, unknown>).chrome as object,
       action: {
         setIcon: setIconMock,
-        onClicked: {
-          addListener: () => {},
-          removeListener: () => {},
-          hasListener: () => false,
-        },
       },
       tabs: {
         query: mock(async () => []),
@@ -119,22 +114,7 @@ describe('Icon toggle', () => {
     expect(path[16]).toContain('inactive');
   });
 
-  it('toggles domain on icon click and returns new state', async () => {
-    const tab = { id: 1, url: 'https://click.com/page' } as chrome.tabs.Tab;
 
-    const result1 = await handleIconClick(tab);
-    expect(result1).toBe(true);
-    expect(await isDomainWhitelisted('click.com')).toBe(true);
-
-    const result2 = await handleIconClick(tab);
-    expect(result2).toBe(false);
-    expect(await isDomainWhitelisted('click.com')).toBe(false);
-  });
-
-  it('returns false for tab without URL', async () => {
-    const tab = { id: 1 } as chrome.tabs.Tab;
-    expect(await handleIconClick(tab)).toBe(false);
-  });
 });
 
 describe('Mute functionality', () => {

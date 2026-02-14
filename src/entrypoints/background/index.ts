@@ -60,6 +60,8 @@ async function hasOffscreenDocument(url: string): Promise<boolean> {
 }
 
 export default defineBackground(() => {
+  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+
   chrome.runtime.onInstalled.addListener(() => {
     chrome.alarms.create('license-refresh', { periodInMinutes: 720 });
   });

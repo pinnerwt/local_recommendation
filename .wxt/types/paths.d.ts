@@ -18,7 +18,6 @@ declare module "wxt/browser" {
     | "/newtab.html"
     | "/offscreen.html"
     | "/options.html"
-    | "/popup.html"
     | "/sidepanel.html"
   type HtmlPublicPath = Extract<PublicPath, `${string}.html`>
   export interface WxtRuntime {

@@ -13,7 +13,7 @@ import {
   getBreathingLightColor,
   setBreathingLightColor,
 } from '../infra/storage/state-store.ts';
-import { handleIconClick } from '../entrypoints/background/icon-toggle.ts';
+
 import {
   FeatureRegistry,
   type FeatureModule,
@@ -72,7 +72,7 @@ describe('integration flows', () => {
 
     expect(await isDomainWhitelisted(domain)).toBe(false);
 
-    const whitelisted = await handleIconClick(tab);
+    const whitelisted = await toggleDomain(domain);
     expect(whitelisted).toBe(true);
     expect(await isDomainWhitelisted(domain)).toBe(true);
 
@@ -95,7 +95,7 @@ describe('integration flows', () => {
 
     expect(registry.getActive()).toEqual(['integration-feature']);
 
-    const blacklisted = await handleIconClick(tab);
+    const blacklisted = await toggleDomain(domain);
     expect(blacklisted).toBe(false);
     expect(await isDomainWhitelisted(domain)).toBe(false);
 
