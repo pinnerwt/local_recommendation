@@ -1,6 +1,8 @@
 import {
   llmConfig,
   domainWhitelist,
+  domainBlacklist,
+  domainFilterMode,
   featureToggles,
   breathingLightColor,
   breathingLightEnabled,
@@ -21,6 +23,7 @@ import {
   subscriptionStatus,
   trialActivatedAt,
 } from '../subscription/storage.ts';
+import type { DomainFilterMode } from './settings.ts';
 import type {
   ExtractionPlan,
   FeatureId,
@@ -43,25 +46,44 @@ export async function setLlmConfig(config: Partial<LlmConfig>): Promise<void> {
   await llmConfig.setValue({ ...current, ...config });
 }
 
+export async function getFilterMode(): Promise<DomainFilterMode> {
+  return domainFilterMode.getValue();
+}
+
+export async function setFilterMode(mode: DomainFilterMode): Promise<void> {
+  await domainFilterMode.setValue(mode);
+}
+
+async function getActiveList() {
+  const mode = await domainFilterMode.getValue();
+  return mode === 'blacklist'
+    ? { storage: domainBlacklist, invert: true }
+    : { storage: domainWhitelist, invert: false };
+}
+
 export async function isDomainWhitelisted(domain: string): Promise<boolean> {
-  const list = await domainWhitelist.getValue();
-  return list.includes(domain);
+  const { storage, invert } = await getActiveList();
+  const list = await storage.getValue();
+  const found = list.includes(domain);
+  return invert ? !found : found;
 }
 
 export async function toggleDomain(domain: string): Promise<boolean> {
-  const list = await domainWhitelist.getValue();
+  const { storage } = await getActiveList();
+  const list = await storage.getValue();
   const idx = list.indexOf(domain);
   if (idx >= 0) {
     list.splice(idx, 1);
-    await domainWhitelist.setValue(list);
+    await storage.setValue(list);
     return false;
   }
-  await domainWhitelist.setValue([...list, domain]);
+  await storage.setValue([...list, domain]);
   return true;
 }
 
 export async function getWhitelistedDomains(): Promise<string[]> {
-  return domainWhitelist.getValue();
+  const { storage } = await getActiveList();
+  return storage.getValue();
 }
 
 export async function getFeatureToggles(): Promise<FeatureToggles> {

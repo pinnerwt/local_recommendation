@@ -120,6 +120,89 @@ describe('state store operations', () => {
     expect(await isDomainMuted('expired.com')).toBe(false);
   });
 
+  it('getFilterMode defaults to whitelist', async () => {
+    const { getFilterMode } = await import('./state-store.ts');
+    expect(await getFilterMode()).toBe('whitelist');
+  });
+
+  it('setFilterMode updates mode to blacklist', async () => {
+    const { getFilterMode, setFilterMode } = await import('./state-store.ts');
+    await setFilterMode('blacklist');
+    expect(await getFilterMode()).toBe('blacklist');
+  });
+
+  it('isDomainWhitelisted returns true for listed domain in whitelist mode', async () => {
+    const { isDomainWhitelisted, toggleDomain, setFilterMode } = await import('./state-store.ts');
+    await setFilterMode('whitelist');
+    await toggleDomain('example.com');
+    expect(await isDomainWhitelisted('example.com')).toBe(true);
+  });
+
+  it('isDomainWhitelisted returns false for unlisted domain in whitelist mode', async () => {
+    const { isDomainWhitelisted, setFilterMode } = await import('./state-store.ts');
+    await setFilterMode('whitelist');
+    expect(await isDomainWhitelisted('unknown.org')).toBe(false);
+  });
+
+  it('isDomainWhitelisted returns true for unlisted domain in blacklist mode', async () => {
+    const { isDomainWhitelisted, setFilterMode } = await import('./state-store.ts');
+    await setFilterMode('blacklist');
+    expect(await isDomainWhitelisted('productive.dev')).toBe(true);
+  });
+
+  it('isDomainWhitelisted returns false for blacklisted domain in blacklist mode', async () => {
+    const { isDomainWhitelisted, toggleDomain, setFilterMode } = await import('./state-store.ts');
+    await setFilterMode('blacklist');
+    await toggleDomain('distraction.com');
+    expect(await isDomainWhitelisted('distraction.com')).toBe(false);
+  });
+
+  it('toggleDomain operates on whitelist in whitelist mode', async () => {
+    const { toggleDomain, setFilterMode } = await import('./state-store.ts');
+    const { domainWhitelist, domainBlacklist } = await import('./settings.ts');
+    await setFilterMode('whitelist');
+    const added = await toggleDomain('wl.dev');
+    expect(added).toBe(true);
+    expect((await domainWhitelist.getValue())).toContain('wl.dev');
+    expect((await domainBlacklist.getValue())).not.toContain('wl.dev');
+  });
+
+  it('toggleDomain operates on blacklist in blacklist mode', async () => {
+    const { toggleDomain, setFilterMode } = await import('./state-store.ts');
+    const { domainWhitelist, domainBlacklist } = await import('./settings.ts');
+    await setFilterMode('blacklist');
+    const added = await toggleDomain('bl.dev');
+    expect(added).toBe(true);
+    expect((await domainBlacklist.getValue())).toContain('bl.dev');
+    expect((await domainWhitelist.getValue())).not.toContain('bl.dev');
+  });
+
+  it('toggleDomain removes from blacklist on second call', async () => {
+    const { toggleDomain, setFilterMode } = await import('./state-store.ts');
+    const { domainBlacklist } = await import('./settings.ts');
+    await setFilterMode('blacklist');
+    await toggleDomain('remove.me');
+    const removed = await toggleDomain('remove.me');
+    expect(removed).toBe(false);
+    expect((await domainBlacklist.getValue())).not.toContain('remove.me');
+  });
+
+  it('getWhitelistedDomains returns whitelist in whitelist mode', async () => {
+    const { getWhitelistedDomains, toggleDomain, setFilterMode } = await import('./state-store.ts');
+    await setFilterMode('whitelist');
+    await toggleDomain('wl-list.dev');
+    const list = await getWhitelistedDomains();
+    expect(list).toContain('wl-list.dev');
+  });
+
+  it('getWhitelistedDomains returns blacklist in blacklist mode', async () => {
+    const { getWhitelistedDomains, toggleDomain, setFilterMode } = await import('./state-store.ts');
+    await setFilterMode('blacklist');
+    await toggleDomain('bl-list.dev');
+    const list = await getWhitelistedDomains();
+    expect(list).toContain('bl-list.dev');
+  });
+
   it('getBreathingLightColor returns default blue', async () => {
     const { getBreathingLightColor } = await import('./state-store.ts');
     const color = await getBreathingLightColor();

@@ -42,6 +42,8 @@ import {
   getTrialActivatedAt,
   setTrialActivatedAt,
   getBackendUrl,
+  getFilterMode,
+  setFilterMode,
 } from '../../infra/storage/state-store.ts';
 import {
   isLicenseCacheValid,
@@ -365,6 +367,14 @@ export function registerMessageHandlers(
 
   register('getWhitelistedDomains', async () => {
     return getWhitelistedDomains();
+  });
+
+  register('getFilterMode', async () => {
+    return getFilterMode();
+  });
+
+  register('setFilterMode', async ({ data }) => {
+    await setFilterMode(data.mode);
   });
 
   register('muteDomain', async ({ data }) => {

@@ -30,6 +30,10 @@ function createMockSendMessage() {
         };
       case 'getWhitelistedDomains':
         return ['alpha.dev', 'beta.dev', 'zeta.dev'];
+      case 'getFilterMode':
+        return 'whitelist';
+      case 'setFilterMode':
+        return undefined;
       case 'getExtractionPlan': {
         const domain = (data as { domain: string }).domain;
         if (domain === 'zeta.dev') {
@@ -93,7 +97,7 @@ describe('SECTION_DEFINITIONS', () => {
       'subscription',
       'llm-config',
       'feature-toggles',
-      'domain-whitelist',
+      'domain-filter',
       'breathing-light',
       'extraction-plans',
       'token-usage',
@@ -105,7 +109,7 @@ describe('SECTION_DEFINITIONS', () => {
     expect(titles).toContain('Subscription');
     expect(titles).toContain('LLM Configuration');
     expect(titles).toContain('Feature Toggles');
-    expect(titles).toContain('Domain Whitelist');
+    expect(titles).toContain('Domain Filter');
     expect(titles).toContain('Breathing Light');
     expect(titles).toContain('Extraction Plans');
     expect(titles).toContain('Token Usage');
@@ -180,23 +184,29 @@ describe('createSectionDeps', () => {
     });
   });
 
-  it('creates domain-whitelist deps that load domains', async () => {
-    const deps = createSectionDeps('domain-whitelist', mockSend);
+  it('creates domain-filter deps that load domains', async () => {
+    const deps = createSectionDeps('domain-filter', mockSend);
     const domains = await deps.loadDomains();
     expect(domains).toEqual(['alpha.dev', 'beta.dev', 'zeta.dev']);
     expect(mockSend).toHaveBeenCalledWith('getWhitelistedDomains');
   });
 
-  it('creates domain-whitelist deps that add domain', async () => {
-    const deps = createSectionDeps('domain-whitelist', mockSend);
+  it('creates domain-filter deps that add domain', async () => {
+    const deps = createSectionDeps('domain-filter', mockSend);
     await deps.addDomain('example.com');
     expect(mockSend).toHaveBeenCalledWith('toggleDomain', { domain: 'example.com' });
   });
 
-  it('creates domain-whitelist deps that remove domain', async () => {
-    const deps = createSectionDeps('domain-whitelist', mockSend);
+  it('creates domain-filter deps that remove domain', async () => {
+    const deps = createSectionDeps('domain-filter', mockSend);
     await deps.removeDomain('old.dev');
     expect(mockSend).toHaveBeenCalledWith('toggleDomain', { domain: 'old.dev' });
+  });
+
+  it('creates domain-filter deps with getMode and setMode', async () => {
+    const deps = createSectionDeps('domain-filter', mockSend);
+    expect(typeof deps.getMode).toBe('function');
+    expect(typeof deps.setMode).toBe('function');
   });
 
   it('creates breathing-light deps that load color and enabled', async () => {
@@ -283,7 +293,7 @@ describe('section collapsibility', () => {
       'subscription',
       'llm-config',
       'feature-toggles',
-      'domain-whitelist',
+      'domain-filter',
       'breathing-light',
       'extraction-plans',
       'token-usage',

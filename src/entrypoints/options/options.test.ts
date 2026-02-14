@@ -13,10 +13,10 @@ import {
   DEFAULT_COLOR,
 } from './components/ColorPickerSection.ts';
 import {
-  createDomainWhitelistSection,
+  createDomainFilterSection,
   filterDomains,
   isValidDomain,
-} from './components/DomainWhitelistSection.ts';
+} from './components/DomainFilterSection.ts';
 import {
   createExtractionPlanSection,
   validatePlanJson,
@@ -191,14 +191,16 @@ describe('ColorPickerSection', () => {
   });
 });
 
-describe('DomainWhitelistSection', () => {
-  let section: ReturnType<typeof createDomainWhitelistSection>;
+describe('DomainFilterSection', () => {
+  let section: ReturnType<typeof createDomainFilterSection>;
 
   beforeEach(() => {
-    section = createDomainWhitelistSection({
+    section = createDomainFilterSection({
       loadDomains: async () => ['zeta.dev', 'alpha.dev', 'beta.dev'],
       addDomain: async () => true,
       removeDomain: async () => {},
+      getMode: async () => 'whitelist',
+      setMode: async () => {},
     });
   });
 

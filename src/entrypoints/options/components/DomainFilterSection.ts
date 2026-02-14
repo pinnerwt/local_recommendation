@@ -1,7 +1,11 @@
-export interface WhitelistDeps {
+import type { DomainFilterMode } from '../../../infra/storage/settings.ts';
+
+export interface DomainFilterDeps {
   loadDomains: () => Promise<string[]>;
   addDomain: (domain: string) => Promise<boolean>;
   removeDomain: (domain: string) => Promise<void>;
+  getMode: () => Promise<DomainFilterMode>;
+  setMode: (mode: DomainFilterMode) => Promise<void>;
 }
 
 const DOMAIN_PATTERN = /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/;
@@ -24,7 +28,7 @@ export function filterDomains(domains: string[], search: string): string[] {
   return domains.filter((domain) => domain.toLowerCase().includes(term));
 }
 
-export function createDomainWhitelistSection(deps: WhitelistDeps) {
+export function createDomainFilterSection(deps: DomainFilterDeps) {
   let domains: string[] = [];
 
   const sorted = (input: string[]): string[] =>
@@ -53,6 +57,15 @@ export function createDomainWhitelistSection(deps: WhitelistDeps) {
       const normalized = domain.trim().toLowerCase();
       await deps.removeDomain(normalized);
       domains = domains.filter((entry) => entry !== normalized);
+    },
+
+    async getMode(): Promise<DomainFilterMode> {
+      return deps.getMode();
+    },
+
+    async setMode(mode: DomainFilterMode): Promise<void> {
+      await deps.setMode(mode);
+      domains = sorted(await deps.loadDomains());
     },
   };
 }

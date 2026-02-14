@@ -1,6 +1,6 @@
 import type { LlmConfigDeps } from './components/LlmConfigSection.ts';
 import type { FeatureId, FeatureTogglesDeps } from './components/FeatureTogglesSection.ts';
-import type { WhitelistDeps } from './components/DomainWhitelistSection.ts';
+import type { DomainFilterDeps } from './components/DomainFilterSection.ts';
 import type { ColorPickerDeps } from './components/ColorPickerSection.ts';
 import type { ExtractionPlanDeps } from './components/ExtractionPlanSection.ts';
 import type { TokenUsageDeps } from './components/TokenUsageSection.ts';
@@ -11,7 +11,7 @@ export type SectionId =
   | 'subscription'
   | 'llm-config'
   | 'feature-toggles'
-  | 'domain-whitelist'
+  | 'domain-filter'
   | 'breathing-light'
   | 'extraction-plans'
   | 'token-usage';
@@ -20,7 +20,7 @@ export const SECTION_DEFINITIONS: Array<{ id: SectionId; title: string }> = [
   { id: 'subscription', title: 'Subscription' },
   { id: 'llm-config', title: 'LLM Configuration' },
   { id: 'feature-toggles', title: 'Feature Toggles' },
-  { id: 'domain-whitelist', title: 'Domain Whitelist' },
+  { id: 'domain-filter', title: 'Domain Filter' },
   { id: 'breathing-light', title: 'Breathing Light' },
   { id: 'extraction-plans', title: 'Extraction Plans' },
   { id: 'token-usage', title: 'Token Usage' },
@@ -55,7 +55,7 @@ export type SectionDepsMap = {
   subscription: SubscriptionDeps;
   'llm-config': LlmConfigDeps;
   'feature-toggles': FeatureTogglesDeps;
-  'domain-whitelist': WhitelistDeps;
+  'domain-filter': DomainFilterDeps;
   'breathing-light': ColorPickerDeps;
   'extraction-plans': ExtractionPlanDeps;
   'token-usage': TokenUsageDeps;
@@ -101,13 +101,15 @@ export function createSectionDeps(sectionId: SectionId, send: SendMessageFn): Se
           await send('toggleFeature', { featureId: id, enabled });
         },
       };
-    case 'domain-whitelist':
+    case 'domain-filter':
       return {
         loadDomains: async () => send('getWhitelistedDomains'),
         addDomain: async (domain: string) => send('toggleDomain', { domain }),
         removeDomain: async (domain: string) => {
           await send('toggleDomain', { domain });
         },
+        getMode: async () => send('getFilterMode'),
+        setMode: async (mode: 'whitelist' | 'blacklist') => send('setFilterMode', { mode }),
       };
     case 'breathing-light':
       return {

@@ -11,10 +11,10 @@ import {
   type FeatureId,
 } from './components/FeatureTogglesSection.ts';
 import {
-  createDomainWhitelistSection,
+  createDomainFilterSection,
   filterDomains,
   isValidDomain,
-} from './components/DomainWhitelistSection.ts';
+} from './components/DomainFilterSection.ts';
 import { createColorPickerSection } from './components/ColorPickerSection.ts';
 import {
   createExtractionPlanSection,
@@ -235,22 +235,58 @@ function FeatureTogglesUI() {
   );
 }
 
-function DomainWhitelistUI() {
+function DomainFilterUI() {
   const controllerRef = useRef(
-    createDomainWhitelistSection(createSectionDeps('domain-whitelist', sendMessage)),
+    createDomainFilterSection(createSectionDeps('domain-filter', sendMessage)),
   );
   const [domains, setDomains] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [newDomain, setNewDomain] = useState('');
+  const [mode, setMode] = useState<'whitelist' | 'blacklist'>('whitelist');
 
   useEffect(() => {
-    void controllerRef.current.load().then(setDomains);
+    void (async () => {
+      const currentMode = await controllerRef.current.getMode();
+      setMode(currentMode);
+      const loaded = await controllerRef.current.load();
+      setDomains(loaded);
+    })();
   }, []);
 
   const filtered = filterDomains(domains, search);
+  const isBlacklist = mode === 'blacklist';
 
   return (
     <div style={styles.fieldGroup}>
+      <div style={{ display: 'flex', gap: 0, marginBottom: 12 }}>
+        {(['whitelist', 'blacklist'] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            onClick={async () => {
+              await controllerRef.current.setMode(m);
+              setMode(m);
+              setDomains(controllerRef.current.getDomains());
+            }}
+            style={{
+              flex: 1,
+              padding: '8px 12px',
+              fontSize: 13,
+              fontWeight: mode === m ? 600 : 400,
+              border: '1px solid #d1d5db',
+              borderRadius: m === 'whitelist' ? '6px 0 0 6px' : '0 6px 6px 0',
+              backgroundColor: mode === m ? '#111827' : '#fff',
+              color: mode === m ? '#fff' : '#374151',
+              cursor: 'pointer',
+            }}
+          >
+            {m === 'whitelist' ? 'Whitelist' : 'Blacklist'}
+          </button>
+        ))}
+      </div>
+      <p style={{ fontSize: 12, color: '#6b7280', margin: '0 0 8px 0' }}>
+        {isBlacklist ? 'Disabled Sites' : 'Enabled Sites'}
+      </p>
       <input
         type="text"
         placeholder="Search domains..."
@@ -261,7 +297,7 @@ function DomainWhitelistUI() {
       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
         <input
           type="text"
-          placeholder="example.com"
+          placeholder={isBlacklist ? 'Add site to disable...' : 'Add site to enable...'}
           value={newDomain}
           onChange={(e) => setNewDomain(e.target.value)}
           style={{ ...styles.input, flex: 1 }}
@@ -565,7 +601,7 @@ const SECTION_COMPONENTS: Record<SectionId, () => React.JSX.Element> = {
   subscription: SubscriptionSectionUI,
   'llm-config': LlmConfigUI,
   'feature-toggles': FeatureTogglesUI,
-  'domain-whitelist': DomainWhitelistUI,
+  'domain-filter': DomainFilterUI,
   'breathing-light': BreathingLightUI,
   'extraction-plans': ExtractionPlansUI,
   'token-usage': TokenUsageUI,

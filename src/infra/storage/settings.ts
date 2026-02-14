@@ -36,6 +36,18 @@ export const domainWhitelist = storage.defineItem<string[]>(
   { fallback: [] },
 );
 
+export const domainBlacklist = storage.defineItem<string[]>(
+  'local:domainBlacklist',
+  { fallback: [] },
+);
+
+export type DomainFilterMode = 'whitelist' | 'blacklist';
+
+export const domainFilterMode = storage.defineItem<DomainFilterMode>(
+  'local:domainFilterMode',
+  { fallback: 'whitelist' },
+);
+
 export const featureToggles = storage.defineItem<FeatureToggles>(
   'local:featureToggles',
   { fallback: DEFAULT_FEATURE_TOGGLES },

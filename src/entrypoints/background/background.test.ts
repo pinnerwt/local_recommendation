@@ -1,9 +1,11 @@
-import { describe, it, expect, beforeEach, mock } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test';
 import '../../test-utils/setup.ts';
 import {
   isDomainWhitelisted,
   toggleDomain,
   getWhitelistedDomains,
+  getFilterMode,
+  setFilterMode,
   muteDomain,
   isDomainMuted,
 } from '../../infra/storage/state-store.ts';
@@ -24,6 +26,11 @@ const loadBackgroundModule = async () => {
 };
 
 describe('Domain whitelist CRUD via state-store', () => {
+  beforeEach(async () => {
+    await chrome.storage.local.clear();
+    await chrome.storage.session.clear();
+  });
+
   it('domains are blacklisted by default', async () => {
     expect(await isDomainWhitelisted('example.com')).toBe(false);
   });
@@ -60,6 +67,40 @@ describe('Domain whitelist CRUD via state-store', () => {
   });
 });
 
+describe('Domain filter mode via state-store', () => {
+  beforeEach(async () => {
+    await chrome.storage.local.clear();
+    await chrome.storage.session.clear();
+  });
+
+  it('defaults to whitelist mode', async () => {
+    expect(await getFilterMode()).toBe('whitelist');
+  });
+
+  it('switches to blacklist mode', async () => {
+    await setFilterMode('blacklist');
+    expect(await getFilterMode()).toBe('blacklist');
+  });
+
+  it('isDomainWhitelisted returns true for unlisted domain in blacklist mode', async () => {
+    await setFilterMode('blacklist');
+    expect(await isDomainWhitelisted('any.dev')).toBe(true);
+  });
+
+  it('isDomainWhitelisted returns false for blacklisted domain', async () => {
+    await setFilterMode('blacklist');
+    await toggleDomain('blocked.dev');
+    expect(await isDomainWhitelisted('blocked.dev')).toBe(false);
+  });
+
+  it('getWhitelistedDomains returns blacklist in blacklist mode', async () => {
+    await setFilterMode('blacklist');
+    await toggleDomain('bl.dev');
+    const list = await getWhitelistedDomains();
+    expect(list).toContain('bl.dev');
+  });
+});
+
 describe('extractDomain', () => {
   it('extracts hostname from URL', () => {
     expect(extractDomain('https://example.com/page')).toBe('example.com');
@@ -81,7 +122,9 @@ describe('extractDomain', () => {
 describe('Icon toggle', () => {
   let setIconMock: ReturnType<typeof mock>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    await chrome.storage.local.clear();
+    await chrome.storage.session.clear();
     setIconMock = mock(async () => {});
     (globalThis as Record<string, unknown>).chrome = {
       ...(globalThis as Record<string, unknown>).chrome as object,

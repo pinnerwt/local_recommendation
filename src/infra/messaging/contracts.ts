@@ -85,6 +85,8 @@ export interface ProtocolMap {
   isDomainWhitelisted(data: { domain: string }): boolean;
   toggleDomain(data: { domain: string }): boolean;
   getWhitelistedDomains(): string[];
+  getFilterMode(): 'whitelist' | 'blacklist';
+  setFilterMode(data: { mode: 'whitelist' | 'blacklist' }): void;
   muteDomain(data: { domain: string; durationMs: number }): void;
   isDomainMuted(data: { domain: string }): boolean;
 
