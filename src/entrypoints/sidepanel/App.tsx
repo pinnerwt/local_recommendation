@@ -301,7 +301,7 @@ export default function App() {
   }
 
   function handleOpenSettings() {
-    chrome.runtime.openOptionsPage();
+    void sendMessage('openSettings');
   }
 
   function handleSubmit() {

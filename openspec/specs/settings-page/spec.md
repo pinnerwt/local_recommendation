@@ -47,16 +47,27 @@ The settings page SHALL display a toggle switch for each of the extension's feat
 - **THEN** all 8 features SHALL display functional toggle switches with no lock icons
 
 ### Requirement: Settings accessible from sidebar gear icon
-The options page SHALL be openable from the side panel via a gear icon in the sidebar header, providing a discoverable navigation path to settings.
+The settings page SHALL be openable from the side panel via a gear icon in the sidebar header, providing a discoverable navigation path to settings. The settings page SHALL open as a regular extension tab in the background without stealing focus from the current window.
 
-#### Scenario: Gear icon opens options page
+#### Scenario: Gear icon opens settings tab in background
 - **WHEN** the user clicks the gear icon in the side panel header
-- **THEN** `chrome.runtime.openOptionsPage()` SHALL be called
-- **THEN** the options page SHALL open in a new tab
+- **THEN** the sidepanel SHALL send an `openSettings` message to the background service worker
+- **THEN** the background worker SHALL call `chrome.tabs.create` with `{ url: chrome.runtime.getURL('settings.html'), active: false }`
+- **THEN** the settings page SHALL open in a new background tab without stealing focus
 
-#### Scenario: Options page content unchanged
-- **WHEN** the options page opens via the gear icon
-- **THEN** it SHALL display the same settings sections (Subscription, LLM Configuration, Feature Toggles, Domain Filter, Breathing Light, Extraction Plans, Token Usage) as when accessed via `chrome://extensions`
+#### Scenario: Settings tab reuses existing tab if already open
+- **WHEN** the user clicks the gear icon in the side panel header
+- **WHEN** a tab with the settings page URL is already open
+- **THEN** the background worker SHALL focus the existing settings tab instead of opening a new one
+
+#### Scenario: Settings page content unchanged
+- **WHEN** the settings page opens via the gear icon
+- **THEN** it SHALL display the same settings sections (Subscription, LLM Configuration, Feature Toggles, Domain Filter, Breathing Light, Extraction Plans, Token Usage)
+
+#### Scenario: Settings entrypoint is an unlisted page
+- **WHEN** the extension is built
+- **THEN** the manifest SHALL NOT contain an `options_page` or `options_ui` entry
+- **THEN** the settings page SHALL be served as a WXT unlisted page at `settings.html`
 
 ## ADDED Requirements
 

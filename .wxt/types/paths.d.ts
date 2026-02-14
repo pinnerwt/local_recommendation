@@ -17,7 +17,7 @@ declare module "wxt/browser" {
     | "/icons/inactive-48.png"
     | "/newtab.html"
     | "/offscreen.html"
-    | "/options.html"
+    | "/settings.html"
     | "/sidepanel.html"
   type HtmlPublicPath = Extract<PublicPath, `${string}.html`>
   export interface WxtRuntime {

@@ -170,6 +170,14 @@ describe('openBackgroundTab protocol entry', () => {
   });
 });
 
+describe('openSettings protocol entry', () => {
+  it('ProtocolMap includes openSettings with no parameters', () => {
+    type OpenSettingsReturn = ReturnType<ProtocolMap['openSettings']>;
+    const _returnCheck: OpenSettingsReturn = undefined as unknown as void;
+    expect(_returnCheck).toBeUndefined();
+  });
+});
+
 describe('RPC exports', () => {
   it('re-exports sendMessage and onMessage from contracts', async () => {
     const rpc = await import('./rpc.ts');

@@ -629,6 +629,16 @@ export function registerMessageHandlers(
     await chrome.tabs.create({ url, active: false });
   });
 
+  register('openSettings', async () => {
+    const settingsUrl = chrome.runtime.getURL('/settings.html');
+    const existing = await chrome.tabs.query({ url: settingsUrl });
+    if (existing[0]?.id) {
+      await chrome.tabs.update(existing[0].id, { active: true });
+    } else {
+      await chrome.tabs.create({ url: settingsUrl, active: false });
+    }
+  });
+
   register('getTokenUsage', async ({ data }) => {
     const usage = await deps.getTokenUsageRecords();
     const threshold = toPeriodThreshold(data.period, Date.now());

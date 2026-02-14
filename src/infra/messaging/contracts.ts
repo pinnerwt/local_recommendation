@@ -125,6 +125,7 @@ export interface ProtocolMap {
 
   // Tab management
   openBackgroundTab(data: { url: string }): void;
+  openSettings(): void;
 }
 
 // ── Messaging Instance ───────────────────────────────────────────────

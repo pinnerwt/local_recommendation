@@ -236,6 +236,46 @@ describe('background message handlers', () => {
     expect(tabsCreateMock).not.toHaveBeenCalled();
   });
 
+  it('openSettings creates background tab with settings URL when no tab exists', async () => {
+    const handler = handlers.openSettings;
+    expect(handler).toBeDefined();
+
+    const tabsQueryMock = mock(async () => []);
+    const tabsCreateMock = mock(async () => ({ id: 42 }));
+    (chrome.tabs as Record<string, unknown>).query = tabsQueryMock;
+    (chrome.tabs as Record<string, unknown>).create = tabsCreateMock;
+
+    await handler!({ data: undefined as never });
+
+    expect(tabsQueryMock).toHaveBeenCalledWith({
+      url: 'chrome-extension://test-id/settings.html',
+    });
+    expect(tabsCreateMock).toHaveBeenCalledWith({
+      url: 'chrome-extension://test-id/settings.html',
+      active: false,
+    });
+  });
+
+  it('openSettings activates existing tab instead of creating new one', async () => {
+    const handler = handlers.openSettings;
+    expect(handler).toBeDefined();
+
+    const tabsQueryMock = mock(async () => [{ id: 7 }]);
+    const tabsCreateMock = mock(async () => ({ id: 99 }));
+    const tabsUpdateMock = mock(async () => ({}));
+    (chrome.tabs as Record<string, unknown>).query = tabsQueryMock;
+    (chrome.tabs as Record<string, unknown>).create = tabsCreateMock;
+    (chrome.tabs as Record<string, unknown>).update = tabsUpdateMock;
+
+    await handler!({ data: undefined as never });
+
+    expect(tabsQueryMock).toHaveBeenCalledWith({
+      url: 'chrome-extension://test-id/settings.html',
+    });
+    expect(tabsUpdateMock).toHaveBeenCalledWith(7, { active: true });
+    expect(tabsCreateMock).not.toHaveBeenCalled();
+  });
+
   it('getTokenUsage filters records for selected period', async () => {
     const handler = handlers.getTokenUsage;
     expect(handler).toBeDefined();
