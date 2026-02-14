@@ -298,6 +298,7 @@ describe('section collapsibility', () => {
       'breathing-light',
       'extraction-plans',
       'token-usage',
+      'developer',
     ];
     for (const section of SECTION_DEFINITIONS) {
       expect(validIds).toContain(section.id);
