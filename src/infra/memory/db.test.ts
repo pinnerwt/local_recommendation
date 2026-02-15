@@ -238,6 +238,23 @@ describe('embedding records with auto-increment version', () => {
 });
 
 describe('multi-store transactions', () => {
+  it('transaction aborts on error and persists no changes', async () => {
+    const db = await openDatabase();
+    const tx = db.transaction(['signals', 'history'], 'readwrite');
+    const signalStore = tx.objectStore('signals');
+    const putRequest = signalStore.put({
+      type: 'dwell',
+      url: 'https://rollback.com',
+      domain: 'rollback.com',
+      value: 1000,
+      timestamp: Date.now(),
+    });
+    tx.abort();
+    await Promise.allSettled([putRequest, tx.done]);
+
+    expect(await count('signals')).toBe(0);
+  });
+
   it('atomic commit across signals and history', async () => {
     const db = await openDatabase();
     const tx = db.transaction(['signals', 'history'], 'readwrite');

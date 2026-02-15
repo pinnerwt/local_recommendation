@@ -1,4 +1,5 @@
 import { getAll, get, clear, bulkPut, put, count } from './db.ts';
+import { query } from './query.ts';
 import type {
   SignalRecord,
   HistoryRecord,
@@ -18,6 +19,7 @@ import {
   domainWhitelist,
   domainBlacklist,
   featureToggles,
+  lastCleanupAt,
 } from '../storage/settings.ts';
 
 export interface ExportMeta {
@@ -90,6 +92,7 @@ export async function exportAllData(): Promise<ExportedData> {
 export interface ImportResult {
   imported: number;
   skipped: number;
+  failed: number;
 }
 
 export async function importData(
@@ -106,6 +109,7 @@ export async function importData(
 
   let imported = 0;
   let skipped = 0;
+  let failed = 0;
 
   for (const storeName of selectedStores) {
     const records = data[storeName];
@@ -114,18 +118,35 @@ export async function importData(
 
     switch (storeName) {
       case 'signals':
-        await bulkPut('signals', records as SignalRecord[]);
-        imported += records.length;
+        for (const record of records as SignalRecord[]) {
+          try {
+            const matches = await query('signals')
+              .byIndex('by-timestamp')
+              .equals(record.timestamp)
+              .execute();
+            const isDuplicate = matches.some(
+              (m) => m.url === record.url && m.type === record.type,
+            );
+            if (!isDuplicate) {
+              await put('signals', record);
+              imported++;
+            } else {
+              skipped++;
+            }
+          } catch { failed++; }
+        }
         break;
       case 'history':
         for (const record of records as HistoryRecord[]) {
-          const existing = await get('history', record.url);
-          if (!existing || record.lastVisit > existing.lastVisit) {
-            await put('history', record);
-            imported++;
-          } else {
-            skipped++;
-          }
+          try {
+            const existing = await get('history', record.url);
+            if (!existing || record.lastVisit > existing.lastVisit) {
+              await put('history', record);
+              imported++;
+            } else {
+              skipped++;
+            }
+          } catch { failed++; }
         }
         break;
       case 'pageSummaries':
@@ -137,33 +158,50 @@ export async function importData(
         imported += records.length;
         break;
       case 'feedback':
-        await bulkPut('feedback', records as FeedbackRecord[]);
-        imported += records.length;
+        for (const record of records as FeedbackRecord[]) {
+          try {
+            const matches = await query('feedback')
+              .byIndex('by-timestamp')
+              .equals(record.timestamp)
+              .execute();
+            const isDuplicate = matches.some(
+              (m) => m.url === record.url && m.type === record.type,
+            );
+            if (!isDuplicate) {
+              await put('feedback', record);
+              imported++;
+            } else {
+              skipped++;
+            }
+          } catch { failed++; }
+        }
         break;
       case 'embeddings':
         for (const record of records as EmbeddingRecord[]) {
-          const version = record.version ?? 0;
-          const existing = version ? await get('embeddings', version) : undefined;
-          if (existing) {
-            const mergedVector: Record<string, number> = { ...existing.vector };
-            for (const [topic, weight] of Object.entries(record.vector)) {
-              mergedVector[topic] = ((mergedVector[topic] ?? 0) + weight) / 2;
+          try {
+            const version = record.version ?? 0;
+            const existing = version ? await get('embeddings', version) : undefined;
+            if (existing) {
+              const mergedVector: Record<string, number> = { ...existing.vector };
+              for (const [topic, weight] of Object.entries(record.vector)) {
+                mergedVector[topic] = ((mergedVector[topic] ?? 0) + weight) / 2;
+              }
+              await put('embeddings', {
+                ...record,
+                vector: mergedVector,
+                signalCount: (existing.signalCount ?? 0) + (record.signalCount ?? 0),
+              });
+            } else {
+              await put('embeddings', record);
             }
-            await put('embeddings', {
-              ...record,
-              vector: mergedVector,
-              signalCount: (existing.signalCount ?? 0) + (record.signalCount ?? 0),
-            });
-          } else {
-            await put('embeddings', record);
-          }
-          imported++;
+            imported++;
+          } catch { failed++; }
         }
         break;
     }
   }
 
-  return { imported, skipped };
+  return { imported, skipped, failed };
 }
 
 export async function deleteAllData(
@@ -202,6 +240,7 @@ export interface StorageStats {
   usageMB: number;
   quotaMB: number;
   quotaPercent: number;
+  lastCleanupAt: number;
 }
 
 export async function getStorageStats(): Promise<StorageStats> {
@@ -225,5 +264,8 @@ export async function getStorageStats(): Promise<StorageStats> {
     } catch {}
   }
 
-  return { counts: counts as Record<StoreName, number>, usageMB, quotaMB, quotaPercent };
+  let cleanupTime = 0;
+  try { cleanupTime = await lastCleanupAt.getValue(); } catch {}
+
+  return { counts: counts as Record<StoreName, number>, usageMB, quotaMB, quotaPercent, lastCleanupAt: cleanupTime };
 }

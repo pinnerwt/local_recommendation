@@ -652,7 +652,7 @@ const ALL_STORES = ['signals', 'history', 'pageSummaries', 'temporalPatterns', '
 
 function DataManagementUI() {
   const depsRef = useRef(createSectionDeps('data-management', sendMessage));
-  const [stats, setStats] = useState<{ counts: Record<string, number>; usageMB: number; quotaMB: number; quotaPercent: number }>({ counts: {}, usageMB: 0, quotaMB: 0, quotaPercent: 0 });
+  const [stats, setStats] = useState<{ counts: Record<string, number>; usageMB: number; quotaMB: number; quotaPercent: number; lastCleanupAt: number }>({ counts: {}, usageMB: 0, quotaMB: 0, quotaPercent: 0, lastCleanupAt: 0 });
   const [syncStatus, setSyncStatus] = useState<{ state: string; lastSyncTime: number | null; lastError: string | null; pendingChanges: number } | null>(null);
   const [subscriptionTier, setSubscriptionTier] = useState<string>('free');
   const [importFile, setImportFile] = useState<string | null>(null);
@@ -721,9 +721,14 @@ function DataManagementUI() {
           ))}
         </tbody>
       </table>
-      {totalRecords > 1000 && (
+      {stats.lastCleanupAt > 0 && (
         <p style={{ fontSize: 12, color: '#6b7280', margin: '8px 0 0 0' }}>
-          💡 Run cleanup to free space
+          Last cleanup: {new Date(stats.lastCleanupAt).toLocaleString()}
+        </p>
+      )}
+      {totalRecords > 1000 && (
+        <p style={{ fontSize: 12, color: '#6b7280', margin: '4px 0 0 0' }}>
+          Run cleanup to free space
         </p>
       )}
 
@@ -790,7 +795,8 @@ function DataManagementUI() {
                 const selectedStores = ALL_STORES.filter((s) => importStores[s]);
                 const result = await depsRef.current.importData(importFile, [...selectedStores]);
                 const skipMsg = result.skipped > 0 ? `, ${result.skipped} skipped` : '';
-                setImportStatus(`Imported ${result.imported} records${skipMsg}`);
+                const failMsg = result.failed > 0 ? `, ${result.failed} failed` : '';
+                setImportStatus(`Imported ${result.imported} records${skipMsg}${failMsg}`);
                 setImportFile(null);
                 const refreshed = await depsRef.current.getStorageStats();
                 setStats(refreshed);

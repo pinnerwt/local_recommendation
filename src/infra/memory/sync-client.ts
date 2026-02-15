@@ -55,9 +55,6 @@ export function createSyncClient(deps: SyncClientDeps): SyncClient {
 
     try {
       const queued = await syncQueue.getValue();
-      if (queued.length > 0) {
-        await clearSyncQueue();
-      }
 
       const changedHistory = await query('history')
         .byIndex('by-updatedAt')
@@ -79,9 +76,25 @@ export function createSyncClient(deps: SyncClientDeps): SyncClient {
       if (changedFeedback.length > 0) payload.feedback = changedFeedback;
       if (changedEmbeddings.length > 0) payload.embeddings = changedEmbeddings;
 
+      if (queued.length > 0) {
+        for (const entry of queued) {
+          if (entry.storeName === 'history') {
+            if (!payload.history) payload.history = [];
+            payload.history.push(entry.record as HistoryRecord);
+          } else if (entry.storeName === 'feedback') {
+            if (!payload.feedback) payload.feedback = [];
+            payload.feedback.push(entry.record as FeedbackRecord);
+          } else if (entry.storeName === 'embeddings') {
+            if (!payload.embeddings) payload.embeddings = [];
+            payload.embeddings.push(entry.record as EmbeddingRecord);
+          }
+        }
+      }
+
       if (payload.history || payload.feedback || payload.embeddings) {
         try {
           await deps.push(payload);
+          if (queued.length > 0) await clearSyncQueue();
         } catch (pushErr) {
           const entries: SyncQueueEntry[] = [];
           if (payload.history) {
@@ -96,6 +109,10 @@ export function createSyncClient(deps: SyncClientDeps): SyncClient {
           await appendToSyncQueue(entries);
           throw pushErr;
         }
+      }
+
+      if (queued.length > 0 && !(payload.history || payload.feedback || payload.embeddings)) {
+        await clearSyncQueue();
       }
 
       const pullResult = await deps.pull(lastSyncTimestamp);

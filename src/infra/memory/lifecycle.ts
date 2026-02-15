@@ -3,6 +3,7 @@ import { query } from './query.ts';
 import type { StoreName } from './stores.ts';
 import { STORE_NAMES } from './stores.ts';
 import { createLogger } from '../logging/logger.ts';
+import { lastCleanupAt } from '../storage/settings.ts';
 
 const log = createLogger('memory:cleanup');
 const quotaLog = createLogger('memory:quota');
@@ -64,6 +65,7 @@ export async function runCleanup(opts?: CleanupOptions): Promise<void> {
     await emergencyCleanup();
   }
 
+  try { await lastCleanupAt.setValue(Date.now()); } catch {}
   log.info('cleanup completed', { durationMs: Date.now() - start });
 }
 

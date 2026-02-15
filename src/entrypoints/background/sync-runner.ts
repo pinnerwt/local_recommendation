@@ -93,6 +93,7 @@ export async function executeSyncCycle(log: ReturnType<typeof createLogger> = sy
   });
 
   try {
+    await syncMetadata.setValue({ ...meta, lastSyncStatus: 'pending' });
     const newTimestamp = await client.runSync(meta.lastSyncTimestamp);
     await syncMetadata.setValue({
       ...meta,
@@ -107,7 +108,7 @@ export async function executeSyncCycle(log: ReturnType<typeof createLogger> = sy
     const errorMessage = err instanceof Error ? err.message : 'Unknown sync error';
     await syncMetadata.setValue({
       ...meta,
-      lastSyncStatus: 'error',
+      lastSyncStatus: 'failed',
       lastSyncError: errorMessage,
     });
     log.error('sync failed', err);

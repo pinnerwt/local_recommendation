@@ -437,16 +437,30 @@ describe('offline queue', () => {
     expect(queued[0]!.storeName).toBe('history');
   });
 
-  it('clears queue at start of successful sync', async () => {
+  it('replays queued entries in push payload then clears queue', async () => {
     const { syncQueue, appendToSyncQueue, clearSyncQueue } = await import('../../infra/storage/settings.ts');
     await clearSyncQueue();
-    await appendToSyncQueue([{ storeName: 'history', record: {}, queuedAt: Date.now() }]);
+    const now = Date.now();
+    await appendToSyncQueue([
+      { storeName: 'history', record: { url: 'https://queued.com', title: 'Q', domain: 'queued.com', topics: ['q'], dwellMs: 1000, scrollDepth: 50, visitCount: 1, lastVisit: now, updatedAt: now }, queuedAt: now },
+    ]);
 
     const before = await syncQueue.getValue();
     expect(before).toHaveLength(1);
 
-    const client = createSyncClient(makeDeps());
-    await client.runSync(0);
+    let pushed: PushPayload | undefined;
+    const client = createSyncClient(
+      makeDeps({
+        push: async (payload: PushPayload) => {
+          pushed = payload;
+          return { ok: true };
+        },
+      }),
+    );
+    await client.runSync(now + 1000);
+
+    expect(pushed).toBeDefined();
+    expect(pushed!.history!.some((h: { url: string }) => h.url === 'https://queued.com')).toBe(true);
 
     const after = await syncQueue.getValue();
     expect(after).toHaveLength(0);

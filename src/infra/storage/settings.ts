@@ -155,10 +155,15 @@ export const memoryBackend = storage.defineItem<MemoryBackend>(
   { fallback: 'indexeddb' },
 );
 
+export const lastCleanupAt = storage.defineItem<number>(
+  'local:lastCleanupAt',
+  { fallback: 0 },
+);
+
 export interface SyncMetadata {
   lastSyncTimestamp: number;
   lastPullTimestamp: number;
-  lastSyncStatus: 'success' | 'error' | 'never';
+  lastSyncStatus: 'success' | 'failed' | 'pending' | 'never';
   lastSyncError: string | null;
   pendingChanges: number;
 }

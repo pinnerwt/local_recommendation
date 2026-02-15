@@ -117,6 +117,36 @@ describe('backend flag', () => {
   });
 });
 
+describe('migration failure', () => {
+  it('preserves chrome.storage source when IndexedDB write fails', async () => {
+    const signals: UserSignal[] = [
+      { type: 'dwell', url: 'https://a.com', domain: 'a.com', value: 5000, timestamp: 1000 },
+    ];
+    await userSignals.setValue(signals);
+
+    closeDatabase();
+    resetDatabaseInstance();
+    const brokenFactory = {
+      open: () => {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      },
+      deleteDatabase: () => ({ result: undefined, readyState: 'done' as IDBRequestReadyState, error: null, source: null, transaction: null, onsuccess: null, onerror: null, onblocked: null, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => true }),
+      databases: async () => [],
+      cmp: () => 0,
+    };
+    globalThis.indexedDB = brokenFactory as unknown as IDBFactory;
+
+    await migrateFromChromeStorage();
+
+    globalThis.indexedDB = new IDBFactory();
+    closeDatabase();
+    resetDatabaseInstance();
+
+    const remaining = await userSignals.getValue();
+    expect(remaining.length).toBe(1);
+  });
+});
+
 describe('empty source', () => {
   it('does nothing when chrome.storage is empty', async () => {
     await migrateFromChromeStorage();

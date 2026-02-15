@@ -121,6 +121,47 @@ describe('importData', () => {
     expect(all[0]!.signalCount).toBe(15);
   });
 
+  it('deduplicates signals on import by timestamp+url+type', async () => {
+    const now = Date.now();
+    await put('signals', { type: 'dwell', url: 'https://a.com', domain: 'a.com', value: 5000, timestamp: now });
+    await put('signals', { type: 'click', url: 'https://a.com', domain: 'a.com', value: 1, timestamp: now + 1 });
+
+    const data: ExportedData = {
+      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 2, history: 0, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0 } },
+      signals: [
+        { type: 'dwell', url: 'https://a.com', domain: 'a.com', value: 5000, timestamp: now },
+        { type: 'scroll', url: 'https://b.com', domain: 'b.com', value: 80, timestamp: now + 2 },
+      ],
+      history: [], pageSummaries: [], temporalPatterns: [], feedback: [], embeddings: [],
+    };
+
+    const result = await importData(data, ['signals']);
+
+    expect(await count('signals')).toBe(3);
+    expect(result.imported).toBe(1);
+    expect(result.skipped).toBe(1);
+  });
+
+  it('deduplicates feedback on import by timestamp+url+type', async () => {
+    const now = Date.now();
+    await put('feedback', { type: 'positive', topics: ['tech'], url: 'https://a.com', timestamp: now, updatedAt: now });
+
+    const data: ExportedData = {
+      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 0, history: 0, pageSummaries: 0, temporalPatterns: 0, feedback: 2, embeddings: 0 } },
+      signals: [], history: [], pageSummaries: [], temporalPatterns: [], embeddings: [],
+      feedback: [
+        { type: 'positive', topics: ['tech'], url: 'https://a.com', timestamp: now, updatedAt: now },
+        { type: 'negative', topics: ['sports'], url: 'https://b.com', timestamp: now + 1, updatedAt: now + 1 },
+      ],
+    };
+
+    const result = await importData(data, ['feedback']);
+
+    expect(await count('feedback')).toBe(2);
+    expect(result.imported).toBe(1);
+    expect(result.skipped).toBe(1);
+  });
+
   it('rejects invalid format', async () => {
     const invalid = { foo: 'bar' } as unknown as ExportedData;
     await expect(importData(invalid, ['signals'])).rejects.toThrow();

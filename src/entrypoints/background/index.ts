@@ -131,6 +131,18 @@ export default defineBackground(() => {
     }
   });
 
+  self.addEventListener('online', async () => {
+    log.info('connectivity restored, triggering sync');
+    try {
+      const status = await getSubscriptionStatus();
+      if (status.tier !== 'free') {
+        await executeSyncCycle(log);
+      }
+    } catch (e) {
+      log.error('online sync trigger failed', e);
+    }
+  });
+
   chrome.tabs.onUpdated.addListener(async (_tabId, changeInfo) => {
     if (changeInfo.url && changeInfo.url.includes('/success')) {
       log.info('checkout success URL detected, refreshing license');
