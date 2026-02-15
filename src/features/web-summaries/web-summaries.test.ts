@@ -1,5 +1,6 @@
 import '../../test-utils/setup.ts';
 import { describe, it, expect, beforeEach, mock } from 'bun:test';
+import { parseHTML } from 'linkedom';
 import { detectSearchQuery } from './query-detector.ts';
 import {
   summarizeQuery,
@@ -7,6 +8,11 @@ import {
   type SummarizedResult,
 } from './summarizer.ts';
 import { LiveThread } from './live-thread.ts';
+
+const sendMessageMock = mock(async (_type: string, _payload?: unknown) => '');
+mock.module('../../infra/messaging/rpc.ts', () => ({
+  sendMessage: sendMessageMock,
+}));
 
 describe('detectSearchQuery', () => {
   it('detects Google search query and extracts term', () => {
@@ -280,5 +286,79 @@ describe('LiveThread', () => {
     expect(onStateChange).toHaveBeenCalledTimes(3);
     const latestState = onStateChange.mock.calls[2]?.[0];
     expect(latestState).toEqual(thread.getState());
+  });
+});
+
+describe('web-summaries mount integration', () => {
+  let moduleUnderTest: (typeof import('./index.ts'))['default'];
+
+  function installDom(html: string, url: string): void {
+    const { window } = parseHTML(
+      `<!doctype html><html><head></head><body>${html}</body></html>`,
+    );
+    Object.defineProperty(window, 'location', {
+      value: { href: url },
+      configurable: true,
+    });
+    Object.assign(globalThis, {
+      window,
+      document: window.document,
+      Node: window.Node,
+      Element: window.Element,
+      HTMLElement: window.HTMLElement,
+    });
+  }
+
+  async function flushMicrotasks(turns = 6): Promise<void> {
+    for (let i = 0; i < turns; i += 1) {
+      await Promise.resolve();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  beforeEach(async () => {
+    sendMessageMock.mockReset();
+    sendMessageMock.mockResolvedValue('');
+    ({ default: moduleUnderTest } = await import('./index.ts'));
+    moduleUnderTest.unmount();
+  });
+
+  it('mount handles markdown-fenced JSON summary from LLM', async () => {
+    const fencedSummary =
+      '```json\n' +
+      JSON.stringify({
+        bullets: [{ text: 'Key finding from sources.', citations: [1, 2] }],
+        sources: [
+          { index: 1, url: 'https://site.dev/1', title: 'Result 1' },
+          { index: 2, url: 'https://site.dev/2', title: 'Result 2' },
+        ],
+      }) +
+      '\n```';
+
+    sendMessageMock
+      .mockResolvedValueOnce('Content about result 1')
+      .mockResolvedValueOnce('Content about result 2')
+      .mockResolvedValueOnce('Content about result 3')
+      .mockResolvedValueOnce(fencedSummary);
+
+    installDom(
+      `<div id="ws-container"></div>
+       <a class="result__a" href="https://site.dev/1">Result 1</a>
+       <a class="result__a" href="https://site.dev/2">Result 2</a>
+       <a class="result__a" href="https://site.dev/3">Result 3</a>`,
+      'https://duckduckgo.com/?q=test+query',
+    );
+
+    const container = document.getElementById('ws-container') as HTMLDivElement;
+    moduleUnderTest.mount(container);
+
+    const button = container.querySelector('button') as HTMLButtonElement;
+    expect(button).not.toBeNull();
+    button.click();
+
+    await flushMicrotasks();
+
+    const status = container.querySelector('p') as HTMLParagraphElement;
+    expect(status?.textContent).toBe('Summary ready');
   });
 });
