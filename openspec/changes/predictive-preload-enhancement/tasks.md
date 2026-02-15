@@ -15,22 +15,22 @@
 
 ## 3. TopicPreferenceStore Scoring and Dedup Logic
 
-- [ ] 3.1 Write tests for `TopicPreferenceStore` in `src/infra/recommendation/topic-preference-store.test.ts`: insert creates entry with embedding, insert with >0.95 similarity merges weights, insert with <0.95 similarity creates new entry, exact match score returns stored weight, unknown topic score returns weighted mean of top-3, empty store score returns 0, `adjustWeight` modifies existing weight, `adjustWeight` on non-existent topic inserts, `getPreferenceProfile` returns all topics, `invalidateOnModelChange` clears embeddings when model differs.
-- [ ] 3.2 Create `src/infra/recommendation/topic-preference-store.ts` with `TopicPreferenceStoreDeps` interface (`embed`, `loadAll`, `save`, `remove`). Implement `denseCosineSimilarity` for pre-normalized vectors (dot product).
-- [ ] 3.3 Implement `insert(topic, weight)`: embed topic → compare all stored embeddings → merge if >0.95 similarity (additive weight) → otherwise create new entry → save.
-- [ ] 3.4 Implement `adjustWeight(topic, delta)`: find exact match → add delta → save. If not found, delegate to `insert`.
-- [ ] 3.5 Implement `score(topics)`: for each topic, exact match → stored weight; no match → embed → weighted mean top-3 `Σ(sim_i × w_i) / K`. Sum individual scores.
-- [ ] 3.6 Implement `getPreferenceProfile()` returning `Record<string, number>` and `invalidateOnModelChange(currentModelId)` that clears embeddings when model differs.
-- [ ] 3.7 Verify `bun test src/infra/recommendation/topic-preference-store.test.ts` passes.
+- [x] 3.1 Write tests for `TopicPreferenceStore` in `src/infra/recommendation/topic-preference-store.test.ts`: insert creates entry with embedding, insert with >0.95 similarity merges weights, insert with <0.95 similarity creates new entry, exact match score returns stored weight, unknown topic score returns weighted mean of top-3, empty store score returns 0, `adjustWeight` modifies existing weight, `adjustWeight` on non-existent topic inserts, `getPreferenceProfile` returns all topics, `invalidateOnModelChange` clears embeddings when model differs.
+- [x] 3.2 Create `src/infra/recommendation/topic-preference-store.ts` with `TopicPreferenceStoreDeps` interface (`embed`, `loadAll`, `save`, `remove`). Implement `denseCosineSimilarity` for pre-normalized vectors (dot product).
+- [x] 3.3 Implement `insert(topic, weight)`: embed topic → compare all stored embeddings → merge if >0.95 similarity (additive weight) → otherwise create new entry → save.
+- [x] 3.4 Implement `adjustWeight(topic, delta)`: find exact match → add delta → save. If not found, delegate to `insert`.
+- [x] 3.5 Implement `score(topics)`: for each topic, exact match → stored weight; no match → embed → weighted mean top-3 `Σ(sim_i × w_i) / K`. Sum individual scores.
+- [x] 3.6 Implement `getPreferenceProfile()` returning `Record<string, number>` and `invalidateOnModelChange(currentModelId)` that clears embeddings when model differs.
+- [x] 3.7 Verify `bun test src/infra/recommendation/topic-preference-store.test.ts` passes.
 
 ## 4. Per-Visible-Content-Item Engagement Tracker
 
-- [ ] 4.1 Write tests for `ContentItemTracker` in `src/infra/engagement/content-item-tracker.test.ts`: items matching selector are tracked, item visible >3s triggers `onPositiveEngagement` with topics, item visible <1s triggers `onNegativeEngagement` with topics, click triggers positive engagement, topics extracted on first visibility and cached for subsequent, fallback selectors used when no ExtractionPlan.
-- [ ] 4.2 Create `src/infra/engagement/content-item-tracker.ts` with `ContentItem` interface (`id`, `element`, `text`, `topics`, `url`) and `ContentItemTrackerDeps` interface (`extractTopics`, `onPositiveEngagement`, `onNegativeEngagement`, `getContentItemSelector`).
-- [ ] 4.3 Implement content item discovery: use `getContentItemSelector()` or fall back to `article, [role="article"], .post, .card`. Generate stable IDs per item.
-- [ ] 4.4 Implement IntersectionObserver-based viewport tracking with dwell-time measurement: start timer on enter, stop on leave. Classify >3s as positive, <1s as negative, 1-3s as no signal. Add click handler for immediate positive signal.
-- [ ] 4.5 Implement topic caching: on first visibility, extract text → call `extractTopics` → cache on `ContentItem`. Reuse cached topics on subsequent observations.
-- [ ] 4.6 Verify `bun test src/infra/engagement/content-item-tracker.test.ts` passes.
+- [x] 4.1 Write tests for `ContentItemTracker` in `src/infra/engagement/content-item-tracker.test.ts`: items matching selector are tracked, item visible >3s triggers `onPositiveEngagement` with topics, item visible <1s triggers `onNegativeEngagement` with topics, click triggers positive engagement, topics extracted on first visibility and cached for subsequent, fallback selectors used when no ExtractionPlan.
+- [x] 4.2 Create `src/infra/engagement/content-item-tracker.ts` with `ContentItem` interface (`id`, `element`, `text`, `topics`, `url`) and `ContentItemTrackerDeps` interface (`extractTopics`, `onPositiveEngagement`, `onNegativeEngagement`, `getContentItemSelector`).
+- [x] 4.3 Implement content item discovery: use `getContentItemSelector()` or fall back to `article, [role="article"], .post, .card`. Generate stable IDs per item.
+- [x] 4.4 Implement IntersectionObserver-based viewport tracking with dwell-time measurement: start timer on enter, stop on leave. Classify >3s as positive, <1s as negative, 1-3s as no signal. Add click handler for immediate positive signal.
+- [x] 4.5 Implement topic caching: on first visibility, extract text → call `extractTopics` → cache on `ContentItem`. Reuse cached topics on subsequent observations.
+- [x] 4.6 Verify `bun test src/infra/engagement/content-item-tracker.test.ts` passes.
 
 ## 5. Batch Preference Processor
 
