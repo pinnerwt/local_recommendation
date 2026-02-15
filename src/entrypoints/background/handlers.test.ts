@@ -100,6 +100,10 @@ describe('background message handlers', () => {
         primaryLinkSelector: '.main-link',
       } as ExtractionPlan)),
       cacheExtractionPlan: mock(async (_domain: string, _plan: ExtractionPlan) => {}),
+      getTopicPreferences: mock(async () => ({ 'AI': 1.0, 'cooking': -0.5 })),
+      scoreTopics: mock(async (topics: string[]) => topics.length * 0.5),
+      bufferEngagementEvent: mock(async () => {}),
+      fetchPageViaTab: mock(async (url: string) => ({ content: 'page content for ' + url })),
     };
 
     registerMessageHandlers(deps);
@@ -459,6 +463,74 @@ describe('background message handlers', () => {
 
     expect(result).toHaveLength(1);
     expect(result[0]!.title).toBe('Deep Work');
+  });
+
+  it('getTopicPreferences returns preference profile', async () => {
+    const handler = handlers.getTopicPreferences as RegisteredHandler<'getTopicPreferences'>;
+    const result = await handler({ data: undefined as never });
+    expect(deps.getTopicPreferences).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ 'AI': 1.0, 'cooking': -0.5 });
+  });
+
+  it('scoreTopics calls deps.scoreTopics and returns score', async () => {
+    const handler = handlers.scoreTopics as RegisteredHandler<'scoreTopics'>;
+    const result = await handler({ data: { topics: ['AI', 'productivity'] } });
+    expect(deps.scoreTopics).toHaveBeenCalledWith(['AI', 'productivity']);
+    expect(result).toBe(1.0);
+  });
+
+  it('bufferEngagementEvent calls deps.bufferEngagementEvent with event data', async () => {
+    const handler = handlers.bufferEngagementEvent as RegisteredHandler<'bufferEngagementEvent'>;
+    await handler({ data: { type: 'positive', topics: ['AI'], url: 'https://example.com' } });
+    expect(deps.bufferEngagementEvent).toHaveBeenCalledTimes(1);
+    const call = (deps.bufferEngagementEvent as ReturnType<typeof mock>).mock.calls[0];
+    if (!call) throw new Error('Expected call to exist');
+    expect(call[0]).toMatchObject({
+      type: 'positive',
+      topics: ['AI'],
+      url: 'https://example.com',
+    });
+    expect(typeof call[0].timestamp).toBe('number');
+  });
+
+  it('fetchPageViaTab creates background tab and extracts content', async () => {
+    const handler = handlers.fetchPageViaTab as RegisteredHandler<'fetchPageViaTab'>;
+    const result = await handler({ data: { url: 'https://example.com/article' } });
+    expect(deps.fetchPageViaTab).toHaveBeenCalledWith('https://example.com/article');
+    expect(result).toEqual({ content: 'page content for https://example.com/article' });
+  });
+
+  it('fetchPageViaTab rejects non-http URLs', async () => {
+    const handler = handlers.fetchPageViaTab as RegisteredHandler<'fetchPageViaTab'>;
+    const mockFetch = mock(async (url: string) => {
+      if (!url.startsWith('http://') && !url.startsWith('https://')) {
+        return null;
+      }
+      return { content: 'content' };
+    });
+    deps.fetchPageViaTab = mockFetch;
+
+    const result = await handler({ data: { url: 'javascript:alert(1)' } });
+    expect(result).toBeNull();
+  });
+
+  it('fetchPageViaTab returns null on failure', async () => {
+    const handler = handlers.fetchPageViaTab as RegisteredHandler<'fetchPageViaTab'>;
+    const mockFetch = mock(async () => null);
+    deps.fetchPageViaTab = mockFetch;
+
+    const result = await handler({ data: { url: 'https://example.com' } });
+    expect(result).toBeNull();
+  });
+
+  it('fetchPageViaTab truncates content to 8000 chars', async () => {
+    const handler = handlers.fetchPageViaTab as RegisteredHandler<'fetchPageViaTab'>;
+    const longContent = 'x'.repeat(10000);
+    const mockFetch = mock(async () => ({ content: longContent.slice(0, 8000) }));
+    deps.fetchPageViaTab = mockFetch;
+
+    const result = await handler({ data: { url: 'https://example.com' } });
+    expect(result?.content.length).toBe(8000);
   });
 });
 

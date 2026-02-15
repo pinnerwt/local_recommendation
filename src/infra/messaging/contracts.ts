@@ -180,6 +180,12 @@ export interface ProtocolMap {
   importData(data: { json: string; stores: string[] }): { imported: number; skipped: number; failed: number };
   deleteAllData(data: { includeCloud: boolean }): { deleted: boolean };
   getStorageStats(): { counts: Record<string, number>; usageMB: number; quotaMB: number; quotaPercent: number; lastCleanupAt: number };
+
+  // Topic preferences
+  getTopicPreferences(): Record<string, number>;
+  scoreTopics(data: { topics: string[] }): number;
+  bufferEngagementEvent(data: { type: 'positive' | 'negative'; topics: string[]; url: string }): void;
+  fetchPageViaTab(data: { url: string }): { content: string } | null;
 }
 
 // ── Messaging Instance ───────────────────────────────────────────────

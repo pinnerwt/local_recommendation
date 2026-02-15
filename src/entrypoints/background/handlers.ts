@@ -325,6 +325,10 @@ export interface BackgroundHandlerDeps {
   getExtractionPlanByDomain: (domain: string) => Promise<ExtractionPlan | null>;
   generateExtractionPlan: (domain: string, html: string) => Promise<ExtractionPlan>;
   cacheExtractionPlan: (domain: string, plan: ExtractionPlan) => Promise<void>;
+  getTopicPreferences: () => Promise<Record<string, number>>;
+  scoreTopics: (topics: string[]) => Promise<number>;
+  bufferEngagementEvent: (event: { type: 'positive' | 'negative'; topics: string[]; url: string; timestamp: number }) => Promise<void>;
+  fetchPageViaTab: (url: string) => Promise<{ content: string } | null>;
 }
 
 export function createBackgroundHandlerDeps(): BackgroundHandlerDeps {
@@ -376,6 +380,35 @@ export function createBackgroundHandlerDeps(): BackgroundHandlerDeps {
       return generator.generate(domain, html);
     },
     cacheExtractionPlan: setCachedExtractionPlan,
+    getTopicPreferences: async () => ({}),
+    scoreTopics: async () => 0,
+    bufferEngagementEvent: async () => {},
+    fetchPageViaTab: async (url) => {
+      const trimmed = url?.trim();
+      if (!trimmed || (!trimmed.startsWith('http://') && !trimmed.startsWith('https://'))) {
+        return null;
+      }
+      let tabId: number | undefined;
+      try {
+        const tab = await chrome.tabs.create({ url: trimmed, active: false });
+        tabId = tab.id;
+        if (!tabId) return null;
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        const results = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: () => document.body?.innerText ?? '',
+        });
+        const text = results?.[0]?.result as string | undefined;
+        if (!text) return null;
+        return { content: text.slice(0, 8000) };
+      } catch {
+        return null;
+      } finally {
+        if (tabId) {
+          try { await chrome.tabs.remove(tabId); } catch {}
+        }
+      }
+    },
   };
 }
 
@@ -819,6 +852,27 @@ export function registerMessageHandlers(
 
   register('getStorageStats', async () => {
     return getStorageStatsFn();
+  });
+
+  register('getTopicPreferences', async () => {
+    return deps.getTopicPreferences();
+  });
+
+  register('scoreTopics', async ({ data }) => {
+    return deps.scoreTopics(data.topics);
+  });
+
+  register('bufferEngagementEvent', async ({ data }) => {
+    await deps.bufferEngagementEvent({
+      type: data.type,
+      topics: data.topics,
+      url: data.url,
+      timestamp: Date.now(),
+    });
+  });
+
+  register('fetchPageViaTab', async ({ data }) => {
+    return deps.fetchPageViaTab(data.url);
   });
 }
 
