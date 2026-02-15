@@ -396,6 +396,36 @@ describe('ExtractionPlanGenerator', () => {
     expect(promptArg).toContain('Do NOT target navigation');
   });
 
+  it('prompt includes CSS selector format constraint with examples', async () => {
+    await generator.generate('example.com', '<html><body>test</body></html>');
+    const promptArg = mockLlmCall.mock.calls[0]?.[0] as string;
+    expect(promptArg).toContain('valid CSS selectors');
+    expect(promptArg).toContain('#id');
+    expect(promptArg).toContain('.class');
+    expect(promptArg).toContain('.parent > .child');
+  });
+
+  it('prompt includes explicit prohibition of HTML elements', async () => {
+    await generator.generate('example.com', '<html><body>test</body></html>');
+    const promptArg = mockLlmCall.mock.calls[0]?.[0] as string;
+    expect(promptArg).toContain('Do NOT output raw HTML elements or tags');
+  });
+
+  it('prompt includes few-shot example with CSS selectors', async () => {
+    await generator.generate('example.com', '<html><body>test</body></html>');
+    const promptArg = mockLlmCall.mock.calls[0]?.[0] as string;
+    expect(promptArg).toContain('news.example.com');
+    expect(promptArg).toContain('.story .title');
+    expect(promptArg).toContain('#main-content');
+  });
+
+  it('prompt includes strengthened primaryLinkSelector instruction with CSS examples', async () => {
+    await generator.generate('example.com', '<html><body>test</body></html>');
+    const promptArg = mockLlmCall.mock.calls[0]?.[0] as string;
+    expect(promptArg).toContain('.titleline > a');
+    expect(promptArg).not.toContain('The selector should match <a> elements directly');
+  });
+
   it('handles LLM returning non-JSON gracefully', async () => {
     mockLlmCall = mock(async () => 'This is not JSON at all');
     const deps: PlanGeneratorDeps = {
@@ -406,5 +436,74 @@ describe('ExtractionPlanGenerator', () => {
     generator = new ExtractionPlanGenerator(deps);
 
     await expect(generator.generate('example.com', '<html>...</html>')).rejects.toThrow();
+  });
+
+  it('rejects plan with HTML tag in primaryLinkSelector', async () => {
+    const planWithHtml = { ...validPlan, primaryLinkSelector: '<a href="https://example.com">' };
+    mockLlmCall = mock(async () => JSON.stringify(planWithHtml));
+    const deps: PlanGeneratorDeps = {
+      llmCall: mockLlmCall,
+      cacheGet: mockCacheGet,
+      cachePut: mockCachePut,
+    };
+    generator = new ExtractionPlanGenerator(deps);
+    await expect(generator.generate('example.com', '<html>...</html>')).rejects.toThrow('HTML markup');
+  });
+
+  it('rejects plan with HTML tag in contentSelector', async () => {
+    const planWithHtml = { ...validPlan, contentSelector: '<table id="hnmain">' };
+    mockLlmCall = mock(async () => JSON.stringify(planWithHtml));
+    const deps: PlanGeneratorDeps = {
+      llmCall: mockLlmCall,
+      cacheGet: mockCacheGet,
+      cachePut: mockCachePut,
+    };
+    generator = new ExtractionPlanGenerator(deps);
+    await expect(generator.generate('example.com', '<html>...</html>')).rejects.toThrow('HTML markup');
+  });
+
+  it('rejects plan with HTML tag in stripSelectors', async () => {
+    const planWithHtml = { ...validPlan, stripSelectors: ['<table>'] };
+    mockLlmCall = mock(async () => JSON.stringify(planWithHtml));
+    const deps: PlanGeneratorDeps = {
+      llmCall: mockLlmCall,
+      cacheGet: mockCacheGet,
+      cachePut: mockCachePut,
+    };
+    generator = new ExtractionPlanGenerator(deps);
+    await expect(generator.generate('example.com', '<html>...</html>')).rejects.toThrow('HTML markup');
+  });
+
+  it('rejects plan with HTML tag in selectors Record values', async () => {
+    const planWithHtml = { ...validPlan, selectors: { title: '<h1 class="title">' } };
+    mockLlmCall = mock(async () => JSON.stringify(planWithHtml));
+    const deps: PlanGeneratorDeps = {
+      llmCall: mockLlmCall,
+      cacheGet: mockCacheGet,
+      cachePut: mockCachePut,
+    };
+    generator = new ExtractionPlanGenerator(deps);
+    await expect(generator.generate('example.com', '<html>...</html>')).rejects.toThrow('HTML markup');
+  });
+
+  it('accepts valid CSS selectors in all fields', async () => {
+    const planWithValidSelectors: ExtractionPlan = {
+      version: 1,
+      domain: 'example.com',
+      selectors: { title: '.titleline > a', score: '#score' },
+      transforms: [],
+      contentSelector: 'table#hnmain',
+      stripSelectors: ['.nav', 'footer', 'a[href="/"]'],
+      primaryLinkSelector: '.parent > .child',
+    };
+    mockLlmCall = mock(async () => JSON.stringify(planWithValidSelectors));
+    const deps: PlanGeneratorDeps = {
+      llmCall: mockLlmCall,
+      cacheGet: mockCacheGet,
+      cachePut: mockCachePut,
+    };
+    generator = new ExtractionPlanGenerator(deps);
+    const plan = await generator.generate('example.com', '<html>...</html>');
+    expect(plan).toEqual(planWithValidSelectors);
   });
 });

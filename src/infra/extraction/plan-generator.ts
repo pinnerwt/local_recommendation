@@ -33,9 +33,13 @@ function buildPrompt(domain: string, html: string): string {
     '  "transforms": Array<{ field: string, op: string }>,',
     '  "contentSelector": string, "stripSelectors": string[],',
     '  "primaryLinkSelector": string }',
+    'All selector values MUST be valid CSS selectors (e.g. \'#id\', \'.class\', \'tag\', \'tag.class\', \'.parent > .child\', \'tag[attr="value"]\'). Do NOT output raw HTML elements or tags.',
     'Valid ops: "extractNumber", "extractText", "trim"',
-    '"primaryLinkSelector" targets the primary content links on this page — story titles on news aggregators, search result links on search engines, post titles on forums. Do NOT target navigation links, metadata badges, footer links, or site chrome. The selector should match <a> elements directly.',
+    '"primaryLinkSelector" targets the primary content links on this page — story titles on news aggregators, search result links on search engines, post titles on forums. Do NOT target navigation links, metadata badges, footer links, or site chrome. The CSS selector should target <a> elements (e.g. \'.titleline > a\', \'.result__a\', \'a.story-link\').',
     'Respond with ONLY the JSON, no markdown fences or explanation.',
+    '',
+    'Example for news.example.com:',
+    '{"version":1,"domain":"news.example.com","selectors":{"title":".story .title","score":".story .score"},"transforms":[{"field":"score","op":"extractNumber"}],"contentSelector":"#main-content","stripSelectors":[".nav",".footer",".ads"],"primaryLinkSelector":".story > a.title-link"}',
     '',
     'HTML:',
     truncatedHtml,
@@ -45,6 +49,10 @@ function buildPrompt(domain: string, html: string): string {
 function parseResponse(raw: string): ExtractionPlan {
   const trimmed = raw.trim().replace(/^```json?\n?/, '').replace(/\n?```$/, '');
   return JSON.parse(trimmed) as ExtractionPlan;
+}
+
+export function looksLikeHtmlTag(value: string): boolean {
+  return value.trimStart().startsWith('<');
 }
 
 function validatePlan(plan: unknown): asserts plan is ExtractionPlan {
@@ -71,5 +79,28 @@ function validatePlan(plan: unknown): asserts plan is ExtractionPlan {
 
   if (typeof p.primaryLinkSelector !== 'string' || (p.primaryLinkSelector as string).trim() === '') {
     throw new Error('Invalid extraction plan: primaryLinkSelector must be a non-empty string');
+  }
+
+  // Reject HTML markup in selector fields
+  if (typeof p.primaryLinkSelector === 'string' && looksLikeHtmlTag(p.primaryLinkSelector)) {
+    throw new Error('Invalid extraction plan: selector "primaryLinkSelector" contains HTML markup, expected a CSS selector');
+  }
+
+  if (typeof p.contentSelector === 'string' && looksLikeHtmlTag(p.contentSelector)) {
+    throw new Error('Invalid extraction plan: selector "contentSelector" contains HTML markup, expected a CSS selector');
+  }
+
+  for (const item of p.stripSelectors as string[]) {
+    if (typeof item === 'string' && looksLikeHtmlTag(item)) {
+      throw new Error('Invalid extraction plan: selector "stripSelectors" contains HTML markup, expected a CSS selector');
+    }
+  }
+
+  if (p.selectors && typeof p.selectors === 'object') {
+    for (const [key, value] of Object.entries(p.selectors as Record<string, unknown>)) {
+      if (typeof value === 'string' && looksLikeHtmlTag(value)) {
+        throw new Error(`Invalid extraction plan: selector "selectors.${key}" contains HTML markup, expected a CSS selector`);
+      }
+    }
   }
 }
