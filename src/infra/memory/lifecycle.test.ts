@@ -111,6 +111,52 @@ describe('quota monitoring', () => {
   });
 });
 
+describe('emergency cleanup', () => {
+  it('deletes oldest 25% from largest store when quota exceeds 90%', async () => {
+    const now = Date.now();
+    for (let i = 0; i < 20; i++) {
+      await put('signals', { type: 'dwell', url: `https://s${i}.com`, domain: `s${i}.com`, value: 1, timestamp: now - (20 - i) * 1000 });
+    }
+    for (let i = 0; i < 4; i++) {
+      await put('history', { url: `https://h${i}.com`, title: `H${i}`, domain: `h${i}.com`, topics: ['t'], dwellMs: 100, scrollDepth: 0.5, visitCount: 1, lastVisit: now, updatedAt: now });
+    }
+
+    await runCleanup({ checkQuotaFn: async () => ({ usage: 950, quota: 1000, percentage: 95 }) });
+
+    expect(await count('signals')).toBe(15);
+    expect(await count('history')).toBe(4);
+  });
+
+  it('does not emergency cleanup when quota is under 90%', async () => {
+    const now = Date.now();
+    for (let i = 0; i < 10; i++) {
+      await put('signals', { type: 'dwell', url: `https://s${i}.com`, domain: `s${i}.com`, value: 1, timestamp: now });
+    }
+
+    await runCleanup({ checkQuotaFn: async () => ({ usage: 500, quota: 1000, percentage: 50 }) });
+
+    expect(await count('signals')).toBe(10);
+  });
+});
+
+describe('batch cleanup', () => {
+  it('deletes expired records in batches', async () => {
+    const now = Date.now();
+    const oldTs = now - (RETENTION_DAYS.signals + 1) * 24 * 60 * 60 * 1000;
+
+    for (let i = 0; i < 600; i++) {
+      await put('signals', { type: 'dwell', url: `https://e${i}.com`, domain: `e${i}.com`, value: 1, timestamp: oldTs });
+    }
+    await put('signals', { type: 'dwell', url: 'https://keep.com', domain: 'keep.com', value: 1, timestamp: now });
+
+    await runCleanup();
+
+    expect(await count('signals')).toBe(1);
+    const remaining = await getAll('signals');
+    expect(remaining[0]!.url).toBe('https://keep.com');
+  });
+});
+
 describe('cleanup is safe on empty stores', () => {
   it('does nothing when all stores are empty', async () => {
     await runCleanup();
