@@ -37,7 +37,7 @@ import type { SubscriptionStatus } from '../subscription/types.ts';
 import type { HistoryEntry, TrendingItem } from '../recommendation/candidate-gen.ts';
 import type { ScoredCandidate } from '../recommendation/scorer.ts';
 import type { TopicVector } from '../recommendation/user-embedding.ts';
-import { getAll, clear, bulkPut, count, isDbDisabled } from '../memory/db.ts';
+import { getAll, clear, bulkPut, count, isDbDisabled, get, put, del } from '../memory/db.ts';
 import { safePut } from '../memory/fallback.ts';
 import {
   userSignals as chromeUserSignals,
@@ -47,7 +47,7 @@ import {
   feedbackScores as chromeFeedbackScores,
 } from './settings.ts';
 import { query } from '../memory/query.ts';
-import type { SignalRecord, HistoryRecord, EmbeddingRecord, FeedbackRecord, TemporalPatternRecord, TrendingContentRecord } from '../memory/stores.ts';
+import type { SignalRecord, HistoryRecord, EmbeddingRecord, FeedbackRecord, TemporalPatternRecord, TrendingContentRecord, TopicPreferenceRecord } from '../memory/stores.ts';
 
 async function incrementSyncPendingChanges(n: number): Promise<void> {
   try {
@@ -470,4 +470,24 @@ export async function getLlmHistory(): Promise<LlmHistoryEntry[]> {
 
 export async function getPerformanceMetrics(): Promise<PerformanceMetric[]> {
   return performanceMetrics.getValue();
+}
+
+export async function getAllTopicPreferences(): Promise<TopicPreferenceRecord[]> {
+  return getAll('topicPreferences');
+}
+
+export async function getTopicPreference(topic: string): Promise<TopicPreferenceRecord | undefined> {
+  return get('topicPreferences', topic);
+}
+
+export async function putTopicPreference(record: TopicPreferenceRecord): Promise<void> {
+  await put('topicPreferences', record);
+}
+
+export async function deleteTopicPreference(topic: string): Promise<void> {
+  await del('topicPreferences', topic);
+}
+
+export async function clearTopicPreferences(): Promise<void> {
+  await clear('topicPreferences');
 }

@@ -22,7 +22,7 @@ describe('exportAllData', () => {
 
     expect(exported._meta).toBeDefined();
     expect(exported._meta.version).toBe(1);
-    expect(exported._meta.schemaVersion).toBe(2);
+    expect(exported._meta.schemaVersion).toBe(3);
     expect(typeof exported._meta.exportedAt).toBe('string');
     expect(exported._meta.extensionVersion).toBe('0.0.0');
     expect(exported._meta.counts.signals).toBe(1);
@@ -42,7 +42,7 @@ describe('exportAllData', () => {
 describe('importData', () => {
   it('imports selected stores only', async () => {
     const data: ExportedData = {
-      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 1, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0, trendingContent: 0 } },
+      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 1, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0, trendingContent: 0, topicPreferences: 0 } },
       signals: [{ type: 'dwell', url: 'https://a.com', domain: 'a.com', value: 5000, timestamp: Date.now() }],
       history: [{ url: 'https://a.com', title: 'A', domain: 'a.com', topics: ['tech'], dwellMs: 5000, scrollDepth: 80, visitCount: 1, lastVisit: Date.now(), updatedAt: Date.now() }],
       pageSummaries: [],
@@ -50,6 +50,7 @@ describe('importData', () => {
       feedback: [],
       embeddings: [],
       trendingContent: [],
+      topicPreferences: [],
     };
 
     await importData(data, ['signals']);
@@ -63,7 +64,7 @@ describe('importData', () => {
     await put('history', { url: 'https://a.com', title: 'Old', domain: 'a.com', topics: ['tech'], dwellMs: 3000, scrollDepth: 50, visitCount: 1, lastVisit: now - 1000, updatedAt: now - 1000 });
 
     const data: ExportedData = {
-      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date(now).toISOString(), counts: { signals: 0, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0, trendingContent: 0 } },
+      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date(now).toISOString(), counts: { signals: 0, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0, trendingContent: 0, topicPreferences: 0 } },
       signals: [],
       history: [{ url: 'https://a.com', title: 'New', domain: 'a.com', topics: ['tech'], dwellMs: 5000, scrollDepth: 80, visitCount: 2, lastVisit: now, updatedAt: now }],
       pageSummaries: [],
@@ -71,6 +72,7 @@ describe('importData', () => {
       feedback: [],
       embeddings: [],
       trendingContent: [],
+      topicPreferences: [],
     };
 
     await importData(data, ['history']);
@@ -85,7 +87,7 @@ describe('importData', () => {
     await put('history', { url: 'https://a.com', title: 'Local', domain: 'a.com', topics: ['tech'], dwellMs: 5000, scrollDepth: 80, visitCount: 2, lastVisit: now + 1000, updatedAt: now + 1000 });
 
     const data: ExportedData = {
-      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date(now).toISOString(), counts: { signals: 0, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0, trendingContent: 0 } },
+      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date(now).toISOString(), counts: { signals: 0, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0, trendingContent: 0, topicPreferences: 0 } },
       signals: [],
       history: [{ url: 'https://a.com', title: 'Imported', domain: 'a.com', topics: ['tech'], dwellMs: 3000, scrollDepth: 50, visitCount: 1, lastVisit: now, updatedAt: now }],
       pageSummaries: [],
@@ -93,6 +95,7 @@ describe('importData', () => {
       feedback: [],
       embeddings: [],
       trendingContent: [],
+      topicPreferences: [],
     };
 
     await importData(data, ['history']);
@@ -105,7 +108,7 @@ describe('importData', () => {
     await put('embeddings', { version: 1, vector: { tech: 0.8, science: 0.4 }, createdAt: Date.now(), signalCount: 10, updatedAt: Date.now() });
 
     const data: ExportedData = {
-      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 0, history: 0, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 1, trendingContent: 0 } },
+      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 0, history: 0, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 1, trendingContent: 0, topicPreferences: 0 } },
       signals: [],
       history: [],
       pageSummaries: [],
@@ -113,6 +116,7 @@ describe('importData', () => {
       feedback: [],
       embeddings: [{ version: 1, vector: { tech: 0.6, art: 0.3 }, createdAt: Date.now(), signalCount: 5, updatedAt: Date.now() }],
       trendingContent: [],
+      topicPreferences: [],
     };
 
     await importData(data, ['embeddings']);
@@ -131,12 +135,12 @@ describe('importData', () => {
     await put('signals', { type: 'click', url: 'https://a.com', domain: 'a.com', value: 1, timestamp: now + 1 });
 
     const data: ExportedData = {
-      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 2, history: 0, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0, trendingContent: 0 } },
+      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 2, history: 0, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0, trendingContent: 0, topicPreferences: 0 } },
       signals: [
         { type: 'dwell', url: 'https://a.com', domain: 'a.com', value: 5000, timestamp: now },
         { type: 'scroll', url: 'https://b.com', domain: 'b.com', value: 80, timestamp: now + 2 },
       ],
-      history: [], pageSummaries: [], temporalPatterns: [], feedback: [], embeddings: [], trendingContent: [],
+      history: [], pageSummaries: [], temporalPatterns: [], feedback: [], embeddings: [], trendingContent: [], topicPreferences: [],
     };
 
     const result = await importData(data, ['signals']);
@@ -151,8 +155,8 @@ describe('importData', () => {
     await put('feedback', { type: 'positive', topics: ['tech'], url: 'https://a.com', timestamp: now, updatedAt: now });
 
     const data: ExportedData = {
-      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 0, history: 0, pageSummaries: 0, temporalPatterns: 0, feedback: 2, embeddings: 0, trendingContent: 0 } },
-      signals: [], history: [], pageSummaries: [], temporalPatterns: [], embeddings: [], trendingContent: [],
+      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 0, history: 0, pageSummaries: 0, temporalPatterns: 0, feedback: 2, embeddings: 0, trendingContent: 0, topicPreferences: 0 } },
+      signals: [], history: [], pageSummaries: [], temporalPatterns: [], embeddings: [], trendingContent: [], topicPreferences: [],
       feedback: [
         { type: 'positive', topics: ['tech'], url: 'https://a.com', timestamp: now, updatedAt: now },
         { type: 'negative', topics: ['sports'], url: 'https://b.com', timestamp: now + 1, updatedAt: now + 1 },
@@ -173,7 +177,7 @@ describe('importData', () => {
 
   it('rejects incompatible schemaVersion', async () => {
     const data: ExportedData = {
-      _meta: { version: 1, schemaVersion: 999, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 0, history: 0, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0, trendingContent: 0 } },
+      _meta: { version: 1, schemaVersion: 999, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 0, history: 0, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0, trendingContent: 0, topicPreferences: 0 } },
       signals: [],
       history: [],
       pageSummaries: [],
@@ -181,6 +185,7 @@ describe('importData', () => {
       feedback: [],
       embeddings: [],
       trendingContent: [],
+      topicPreferences: [],
     };
 
     await expect(importData(data, ['signals'])).rejects.toThrow('Incompatible schema version');
@@ -191,7 +196,7 @@ describe('importData', () => {
     await put('history', { url: 'https://a.com', title: 'Local', domain: 'a.com', topics: ['tech'], dwellMs: 5000, scrollDepth: 80, visitCount: 2, lastVisit: now + 1000, updatedAt: now + 1000 });
 
     const data: ExportedData = {
-      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date(now).toISOString(), counts: { signals: 1, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0, trendingContent: 0 } },
+      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date(now).toISOString(), counts: { signals: 1, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0, trendingContent: 0, topicPreferences: 0 } },
       signals: [{ type: 'dwell', url: 'https://b.com', domain: 'b.com', value: 3000, timestamp: now }],
       history: [{ url: 'https://a.com', title: 'Imported', domain: 'a.com', topics: ['tech'], dwellMs: 3000, scrollDepth: 50, visitCount: 1, lastVisit: now, updatedAt: now }],
       pageSummaries: [],
@@ -199,6 +204,7 @@ describe('importData', () => {
       feedback: [],
       embeddings: [],
       trendingContent: [],
+      topicPreferences: [],
     };
 
     const result = await importData(data, ['signals', 'history']);
@@ -218,7 +224,7 @@ describe('exportAllDataAsJson', () => {
     const parsed = JSON.parse(json);
 
     expect(parsed._meta).toBeDefined();
-    expect(parsed._meta.schemaVersion).toBe(2);
+    expect(parsed._meta.schemaVersion).toBe(3);
     expect(parsed._meta.counts.signals).toBe(1);
     expect(parsed._meta.counts.history).toBe(1);
     expect(parsed.signals).toHaveLength(1);

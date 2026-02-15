@@ -482,3 +482,123 @@ describe('DB fallback to chrome.storage', () => {
     expect(result.news).toBe(-0.3);
   });
 });
+
+describe('topicPreferences CRUD (IndexedDB)', () => {
+  beforeEach(() => {
+    closeDatabase();
+    resetDatabaseInstance();
+    resetFallback();
+    globalThis.indexedDB = new IDBFactory();
+  });
+
+  it('writes and reads topic preference', async () => {
+    const { putTopicPreference, getTopicPreference } = await import('./state-store.ts');
+    const record = {
+      topic: 'javascript',
+      weight: 0.8,
+      embedding: [0.1, 0.2, 0.3],
+      modelId: 'all-MiniLM-L6-v2',
+      updatedAt: Date.now(),
+    };
+
+    await putTopicPreference(record);
+    const result = await getTopicPreference('javascript');
+
+    expect(result).toBeDefined();
+    expect(result!.topic).toBe('javascript');
+    expect(result!.weight).toBe(0.8);
+    expect(result!.embedding).toEqual([0.1, 0.2, 0.3]);
+  });
+
+  it('getAllTopicPreferences returns all records', async () => {
+    const { putTopicPreference, getAllTopicPreferences } = await import('./state-store.ts');
+    const now = Date.now();
+
+    await putTopicPreference({
+      topic: 'javascript',
+      weight: 0.8,
+      embedding: [0.1, 0.2, 0.3],
+      modelId: 'all-MiniLM-L6-v2',
+      updatedAt: now,
+    });
+    await putTopicPreference({
+      topic: 'python',
+      weight: -0.5,
+      embedding: [0.4, 0.5, 0.6],
+      modelId: 'all-MiniLM-L6-v2',
+      updatedAt: now,
+    });
+
+    const result = await getAllTopicPreferences();
+    expect(result).toHaveLength(2);
+    expect(result.map((r) => r.topic).sort()).toEqual(['javascript', 'python']);
+  });
+
+  it('deleteTopicPreference removes record', async () => {
+    const { putTopicPreference, getTopicPreference, deleteTopicPreference } = await import('./state-store.ts');
+    const record = {
+      topic: 'javascript',
+      weight: 0.8,
+      embedding: [0.1, 0.2, 0.3],
+      modelId: 'all-MiniLM-L6-v2',
+      updatedAt: Date.now(),
+    };
+
+    await putTopicPreference(record);
+    await deleteTopicPreference('javascript');
+    const result = await getTopicPreference('javascript');
+
+    expect(result).toBeUndefined();
+  });
+
+  it('clearTopicPreferences removes all records', async () => {
+    const { putTopicPreference, getAllTopicPreferences, clearTopicPreferences } = await import('./state-store.ts');
+    const now = Date.now();
+
+    await putTopicPreference({
+      topic: 'javascript',
+      weight: 0.8,
+      embedding: [0.1, 0.2, 0.3],
+      modelId: 'all-MiniLM-L6-v2',
+      updatedAt: now,
+    });
+    await putTopicPreference({
+      topic: 'python',
+      weight: -0.5,
+      embedding: [0.4, 0.5, 0.6],
+      modelId: 'all-MiniLM-L6-v2',
+      updatedAt: now,
+    });
+
+    await clearTopicPreferences();
+    const result = await getAllTopicPreferences();
+
+    expect(result).toHaveLength(0);
+  });
+
+  it('putTopicPreference upserts existing record', async () => {
+    const { putTopicPreference, getTopicPreference } = await import('./state-store.ts');
+    const now = Date.now();
+
+    await putTopicPreference({
+      topic: 'javascript',
+      weight: 0.8,
+      embedding: [0.1, 0.2, 0.3],
+      modelId: 'all-MiniLM-L6-v2',
+      updatedAt: now,
+    });
+
+    await putTopicPreference({
+      topic: 'javascript',
+      weight: 0.9,
+      embedding: [0.2, 0.3, 0.4],
+      modelId: 'all-MiniLM-L6-v2',
+      updatedAt: now + 1000,
+    });
+
+    const result = await getTopicPreference('javascript');
+    expect(result!.weight).toBe(0.9);
+    expect(result!.embedding).toEqual([0.2, 0.3, 0.4]);
+    expect(result!.updatedAt).toBe(now + 1000);
+  });
+});

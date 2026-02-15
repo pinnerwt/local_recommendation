@@ -8,6 +8,7 @@ import type {
   FeedbackRecord,
   EmbeddingRecord,
   TrendingContentRecord,
+  TopicPreferenceRecord,
   StoreName,
 } from './stores.ts';
 import { STORE_NAMES, DB_VERSION } from './stores.ts';
@@ -41,6 +42,7 @@ export interface ExportedData {
   feedback: FeedbackRecord[];
   embeddings: EmbeddingRecord[];
   trendingContent: TrendingContentRecord[];
+  topicPreferences: TopicPreferenceRecord[];
   chromeStorage?: Record<string, unknown>;
 }
 
@@ -91,6 +93,7 @@ export async function exportAllData(): Promise<ExportedData> {
   const feedback = await getAll('feedback');
   const embeddings = await getAll('embeddings');
   const trendingContentRecords = await getAll('trendingContent');
+  const topicPreferencesRecords = await getAll('topicPreferences');
 
   const chromeStorage: Record<string, unknown> = {};
   try {
@@ -113,6 +116,7 @@ export async function exportAllData(): Promise<ExportedData> {
         feedback: feedback.length,
         embeddings: embeddings.length,
         trendingContent: trendingContentRecords.length,
+        topicPreferences: topicPreferencesRecords.length,
       },
     },
     signals,
@@ -122,6 +126,7 @@ export async function exportAllData(): Promise<ExportedData> {
     feedback,
     embeddings,
     trendingContent: trendingContentRecords,
+    topicPreferences: topicPreferencesRecords,
     chromeStorage,
   };
 }
