@@ -10,6 +10,11 @@ import { createLogger } from '../logging/logger.ts';
 const log = createLogger('memory:db');
 
 let dbInstance: IDBPDatabase<MemoryDBSchema> | null = null;
+let dbDisabled = false;
+
+export function isDbDisabled(): boolean {
+  return dbDisabled;
+}
 
 export async function openDatabase(): Promise<IDBPDatabase<MemoryDBSchema>> {
   if (dbInstance) return dbInstance;
@@ -78,6 +83,7 @@ export async function openDatabase(): Promise<IDBPDatabase<MemoryDBSchema>> {
   });
   } catch (err) {
     log.error('database initialization failed', err);
+    dbDisabled = true;
     throw err;
   }
 
@@ -93,6 +99,11 @@ export function closeDatabase(): void {
 
 export function resetDatabaseInstance(): void {
   dbInstance = null;
+  dbDisabled = false;
+}
+
+export function forceDisableDatabase(): void {
+  dbDisabled = true;
 }
 
 export async function put<S extends StoreName>(

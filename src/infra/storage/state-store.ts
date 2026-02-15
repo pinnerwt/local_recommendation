@@ -37,8 +37,15 @@ import type { SubscriptionStatus } from '../subscription/types.ts';
 import type { HistoryEntry, TrendingItem } from '../recommendation/candidate-gen.ts';
 import type { ScoredCandidate } from '../recommendation/scorer.ts';
 import type { TopicVector } from '../recommendation/user-embedding.ts';
-import { getAll, clear, bulkPut, count } from '../memory/db.ts';
+import { getAll, clear, bulkPut, count, isDbDisabled } from '../memory/db.ts';
 import { safePut } from '../memory/fallback.ts';
+import {
+  userSignals as chromeUserSignals,
+  recommendationHistory as chromeRecommendationHistory,
+  userEmbedding as chromeUserEmbedding,
+  trendingContent as chromeTrendingContent,
+  feedbackScores as chromeFeedbackScores,
+} from './settings.ts';
 import { query } from '../memory/query.ts';
 import type { SignalRecord, HistoryRecord, EmbeddingRecord, FeedbackRecord, TemporalPatternRecord, TrendingContentRecord } from '../memory/stores.ts';
 
@@ -238,6 +245,7 @@ export async function appendUserSignal(signal: UserSignal): Promise<void> {
 }
 
 export async function getUserSignals(): Promise<UserSignal[]> {
+  if (isDbDisabled()) return chromeUserSignals.getValue();
   return getAll('signals');
 }
 
@@ -260,6 +268,7 @@ export async function querySignalsByDomain(
 }
 
 export async function getRecentHistory(): Promise<HistoryEntry[]> {
+  if (isDbDisabled()) return chromeRecommendationHistory.getValue();
   const records = await getAll('history');
   return records.map(historyRecordToEntry);
 }
@@ -287,6 +296,7 @@ export async function queryRecentHistory(days: number): Promise<HistoryRecord[]>
 }
 
 export async function getUserEmbedding(): Promise<TopicVector | undefined> {
+  if (isDbDisabled()) return chromeUserEmbedding.getValue();
   const latest = await getLatestEmbedding();
   return latest?.vector;
 }
@@ -309,6 +319,7 @@ export async function setUserEmbedding(vector: TopicVector): Promise<void> {
 }
 
 export async function getLatestEmbedding(): Promise<EmbeddingRecord | undefined> {
+  if (isDbDisabled()) return undefined;
   const results = await query('embeddings')
     .byIndex('by-createdAt')
     .desc()
@@ -318,6 +329,7 @@ export async function getLatestEmbedding(): Promise<EmbeddingRecord | undefined>
 }
 
 export async function getTrendingContent(): Promise<TrendingItem[]> {
+  if (isDbDisabled()) return chromeTrendingContent.getValue();
   const records = await getAll('trendingContent');
   return records.map((r) => ({
     url: r.url,
@@ -343,6 +355,7 @@ export async function setTrendingContent(items: TrendingItem[]): Promise<void> {
 }
 
 export async function getFeedbackScores(): Promise<Record<string, number>> {
+  if (isDbDisabled()) return chromeFeedbackScores.getValue();
   const records = await getAll('feedback');
   const scores: Record<string, number> = {};
   for (const record of records) {

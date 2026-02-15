@@ -80,6 +80,10 @@ export default defineBackground(() => {
       log.info('IndexedDB initialized and migration checked');
     } catch (e) {
       log.error('IndexedDB initialization failed', e);
+      try {
+        const { memoryBackend } = await import('../../infra/storage/settings.ts');
+        await memoryBackend.setValue('chrome-storage');
+      } catch {}
     }
   })();
 

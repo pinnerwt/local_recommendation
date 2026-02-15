@@ -43,11 +43,29 @@ export interface SyncClient {
   deleteRemoteData: () => Promise<boolean>;
 }
 
+const PAYLOAD_SIZE_LIMIT = 1024 * 1024;
+
 export function createSyncClient(deps: SyncClientDeps): SyncClient {
   let state: SyncState = 'idle';
   let lastSyncAt: number | null = null;
   let lastError: string | null = null;
   let pendingChanges = 0;
+
+  async function pushWithBatching(payload: PushPayload, queued: SyncQueueEntry[]): Promise<void> {
+    const serialized = JSON.stringify(payload);
+    if (serialized.length <= PAYLOAD_SIZE_LIMIT) {
+      await deps.push(payload);
+      if (queued.length > 0) await clearSyncQueue();
+      return;
+    }
+
+    const storeKeys = (['history', 'feedback', 'embeddings'] as const).filter(k => payload[k]?.length);
+    for (const key of storeKeys) {
+      const batch: PushPayload = { [key]: payload[key] };
+      await deps.push(batch);
+    }
+    if (queued.length > 0) await clearSyncQueue();
+  }
 
   async function runSync(lastSyncTimestamp: number): Promise<number> {
     state = 'syncing';
@@ -93,8 +111,7 @@ export function createSyncClient(deps: SyncClientDeps): SyncClient {
 
       if (payload.history || payload.feedback || payload.embeddings) {
         try {
-          await deps.push(payload);
-          if (queued.length > 0) await clearSyncQueue();
+          await pushWithBatching(payload, queued);
         } catch (pushErr) {
           const entries: SyncQueueEntry[] = [];
           if (payload.history) {

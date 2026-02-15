@@ -20,10 +20,18 @@ import {
   queryFeedbackByTimeRange,
   setTemporalPatterns,
   getTemporalPatterns,
+  getTrendingContent,
 } from './state-store.ts';
 import { llmHistory, performanceMetrics } from './settings.ts';
-import { closeDatabase, resetDatabaseInstance } from '../memory/db.ts';
+import { closeDatabase, resetDatabaseInstance, forceDisableDatabase } from '../memory/db.ts';
 import { resetFallback } from '../memory/fallback.ts';
+import {
+  userSignals as chromeUserSignals,
+  recommendationHistory as chromeRecommendationHistory,
+  userEmbedding as chromeUserEmbedding,
+  trendingContent as chromeTrendingContent,
+  feedbackScores as chromeFeedbackScores,
+} from './settings.ts';
 import type { LlmHistoryEntry, PerformanceMetric, UserSignal } from '../messaging/contracts.ts';
 import type { HistoryEntry } from '../recommendation/candidate-gen.ts';
 
@@ -414,5 +422,63 @@ describe('setTemporalPatterns / getTemporalPatterns', () => {
   it('returns empty array when no patterns exist', async () => {
     const result = await getTemporalPatterns();
     expect(result).toHaveLength(0);
+  });
+});
+
+describe('DB fallback to chrome.storage', () => {
+  beforeEach(async () => {
+    closeDatabase();
+    resetDatabaseInstance();
+    resetFallback();
+    forceDisableDatabase();
+  });
+
+  it('getUserSignals falls back to chrome.storage', async () => {
+    const signals = [makeSignal({ url: 'https://fallback.com', timestamp: 1000 })];
+    await chromeUserSignals.setValue(signals);
+
+    const result = await getUserSignals();
+    expect(result).toHaveLength(1);
+    expect(result[0]!.url).toBe('https://fallback.com');
+  });
+
+  it('getRecentHistory falls back to chrome.storage', async () => {
+    const entries = [makeHistoryEntry({ url: 'https://fallback-history.com' })];
+    await chromeRecommendationHistory.setValue(entries);
+
+    const result = await getRecentHistory();
+    expect(result).toHaveLength(1);
+    expect(result[0]!.url).toBe('https://fallback-history.com');
+  });
+
+  it('getUserEmbedding falls back to chrome.storage', async () => {
+    await chromeUserEmbedding.setValue({ tech: 0.9 });
+
+    const result = await getUserEmbedding();
+    expect(result).toBeDefined();
+    expect(result!.tech).toBe(0.9);
+  });
+
+  it('getLatestEmbedding returns undefined on fallback', async () => {
+    const result = await getLatestEmbedding();
+    expect(result).toBeUndefined();
+  });
+
+  it('getTrendingContent falls back to chrome.storage', async () => {
+    await chromeTrendingContent.setValue([
+      { url: 'https://trending.com', title: 'Trending', domain: 'trending.com', topics: ['tech'] },
+    ]);
+
+    const result = await getTrendingContent();
+    expect(result).toHaveLength(1);
+    expect(result[0]!.url).toBe('https://trending.com');
+  });
+
+  it('getFeedbackScores falls back to chrome.storage', async () => {
+    await chromeFeedbackScores.setValue({ tech: 0.5, news: -0.3 });
+
+    const result = await getFeedbackScores();
+    expect(result.tech).toBe(0.5);
+    expect(result.news).toBe(-0.3);
   });
 });

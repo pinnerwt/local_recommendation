@@ -55,7 +55,7 @@ import {
 } from '../../infra/storage/state-store.ts';
 import { debugLogs, syncMetadata } from '../../infra/storage/settings.ts';
 import {
-  exportAllData,
+  exportAllDataAsJson,
   importData as importDataFn,
   deleteAllData as deleteAllDataFn,
   getStorageStats as getStorageStatsFn,
@@ -796,8 +796,7 @@ export function registerMessageHandlers(
   });
 
   register('exportData', async () => {
-    const data = await exportAllData();
-    return JSON.stringify(data);
+    return exportAllDataAsJson();
   });
 
   register('importData', async ({ data }) => {

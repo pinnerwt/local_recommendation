@@ -3,7 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import '../../test-utils/setup.ts';
 import { closeDatabase, resetDatabaseInstance, put, count, getAll } from './db.ts';
 import { resetFallback } from './fallback.ts';
-import { exportAllData, importData, deleteAllData, type ExportedData } from './portability.ts';
+import { exportAllData, exportAllDataAsJson, importData, deleteAllData, type ExportedData } from './portability.ts';
 
 beforeEach(() => {
   closeDatabase();
@@ -205,6 +205,31 @@ describe('importData', () => {
 
     expect(result.imported).toBe(1);
     expect(result.skipped).toBe(1);
+  });
+});
+
+describe('exportAllDataAsJson', () => {
+  it('returns valid JSON matching exportAllData structure', async () => {
+    const now = Date.now();
+    await put('signals', { type: 'dwell', url: 'https://a.com', domain: 'a.com', value: 5000, timestamp: now });
+    await put('history', { url: 'https://a.com', title: 'A', domain: 'a.com', topics: ['tech'], dwellMs: 5000, scrollDepth: 80, visitCount: 1, lastVisit: now, updatedAt: now });
+
+    const json = await exportAllDataAsJson();
+    const parsed = JSON.parse(json);
+
+    expect(parsed._meta).toBeDefined();
+    expect(parsed._meta.schemaVersion).toBe(2);
+    expect(parsed._meta.counts.signals).toBe(1);
+    expect(parsed._meta.counts.history).toBe(1);
+    expect(parsed.signals).toHaveLength(1);
+    expect(parsed.history).toHaveLength(1);
+  });
+
+  it('produces valid JSON when all stores are empty', async () => {
+    const json = await exportAllDataAsJson();
+    const parsed = JSON.parse(json);
+    expect(parsed._meta.counts.signals).toBe(0);
+    expect(parsed.signals).toHaveLength(0);
   });
 });
 

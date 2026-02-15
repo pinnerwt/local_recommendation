@@ -543,3 +543,81 @@ describe('auth retry on 401', () => {
     });
   });
 });
+
+describe('pushWithBatching', () => {
+  it('sends single push when payload is under 1MB', async () => {
+    const { clearSyncQueue } = await import('../../infra/storage/settings.ts');
+    await clearSyncQueue();
+
+    const now = Date.now();
+    await put('history', {
+      url: 'https://small.com',
+      title: 'Small',
+      domain: 'small.com',
+      topics: ['tech'],
+      dwellMs: 1000,
+      scrollDepth: 50,
+      visitCount: 1,
+      lastVisit: now,
+      updatedAt: now,
+    });
+
+    const pushed: PushPayload[] = [];
+    const client = createSyncClient(
+      makeDeps({
+        push: async (payload: PushPayload) => {
+          pushed.push(payload);
+          return { ok: true };
+        },
+      }),
+    );
+
+    await client.runSync(0);
+
+    expect(pushed).toHaveLength(1);
+    expect(pushed[0]!.history).toHaveLength(1);
+  });
+
+  it('batches by store when payload exceeds 1MB', async () => {
+    const { clearSyncQueue } = await import('../../infra/storage/settings.ts');
+    await clearSyncQueue();
+
+    const now = Date.now();
+    await put('history', {
+      url: 'https://large.com',
+      title: 'x'.repeat(600_000),
+      domain: 'large.com',
+      topics: ['tech'],
+      dwellMs: 1000,
+      scrollDepth: 50,
+      visitCount: 1,
+      lastVisit: now,
+      updatedAt: now,
+    });
+    await put('feedback', {
+      type: 'positive' as const,
+      topics: ['x'.repeat(600_000)],
+      url: 'https://large-fb.com',
+      timestamp: now,
+      updatedAt: now,
+    });
+
+    const pushed: PushPayload[] = [];
+    const client = createSyncClient(
+      makeDeps({
+        push: async (payload: PushPayload) => {
+          pushed.push(payload);
+          return { ok: true };
+        },
+      }),
+    );
+
+    await client.runSync(0);
+
+    expect(pushed.length).toBeGreaterThanOrEqual(2);
+    const historyPush = pushed.find(p => p.history && p.history.length > 0);
+    const feedbackPush = pushed.find(p => p.feedback && p.feedback.length > 0);
+    expect(historyPush).toBeDefined();
+    expect(feedbackPush).toBeDefined();
+  });
+});

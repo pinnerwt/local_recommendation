@@ -52,6 +52,37 @@ function getExtensionVersion(): string {
   }
 }
 
+export async function exportAllDataAsJson(): Promise<string> {
+  const storeNames = ['signals', 'history', 'pageSummaries', 'temporalPatterns', 'feedback', 'embeddings', 'trendingContent'] as const;
+  const counts: Record<string, number> = {};
+  const parts: string[] = [];
+
+  for (const name of storeNames) {
+    const records = await getAll(name);
+    counts[name] = records.length;
+    parts.push(`"${name}":${JSON.stringify(records)}`);
+  }
+
+  let chromeStoragePart = '"chromeStorage":{}';
+  try {
+    const cs: Record<string, unknown> = {};
+    cs.whitelistedDomains = await domainWhitelist.getValue();
+    cs.blacklistedDomains = await domainBlacklist.getValue();
+    cs.featureToggles = await featureToggles.getValue();
+    chromeStoragePart = `"chromeStorage":${JSON.stringify(cs)}`;
+  } catch {}
+
+  const meta: ExportMeta = {
+    version: 1,
+    schemaVersion: DB_VERSION,
+    extensionVersion: getExtensionVersion(),
+    exportedAt: new Date().toISOString(),
+    counts: counts as Record<StoreName, number>,
+  };
+
+  return `{"_meta":${JSON.stringify(meta)},${parts.join(',')},${chromeStoragePart}}`;
+}
+
 export async function exportAllData(): Promise<ExportedData> {
   const signals = await getAll('signals');
   const history = await getAll('history');
