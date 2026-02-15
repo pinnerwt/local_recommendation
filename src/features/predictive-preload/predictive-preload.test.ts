@@ -372,6 +372,33 @@ describe('predictive-preload mount/unmount wiring', () => {
     expect(summary?.textContent).toBe('Two-sentence preview for next one.');
   });
 
+  it('mount handles markdown-fenced JSON prediction from LLM', async () => {
+    sendMessageStub
+      .mockResolvedValueOnce(
+        '```json\n' +
+          JSON.stringify([
+            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
+          ]) +
+          '\n```',
+      )
+      .mockResolvedValueOnce('Two-sentence preview for next one.');
+
+    moduleUnderTest.mount(container);
+    await flushMicrotasks();
+
+    const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as
+      | HTMLDivElement
+      | null;
+    expect(bubble).not.toBeNull();
+    expect(bubble?.style.display).toBe('block');
+
+    const title = bubble?.querySelector('[data-role="up-next-title"]');
+    const summary = bubble?.querySelector('[data-role="up-next-summary"]');
+
+    expect(title?.textContent).toBe('Next one');
+    expect(summary?.textContent).toBe('Two-sentence preview for next one.');
+  });
+
   it('wires LLM sendMessage dependencies with predictive-preload payloads', async () => {
     sendMessageStub
       .mockResolvedValueOnce(

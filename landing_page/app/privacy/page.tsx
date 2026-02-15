@@ -48,7 +48,57 @@ export default function PrivacyPage() {
       </section>
 
       <section className={styles.section}>
-        <h2 className={styles.sectionHeading}>2. How We Use Your Information</h2>
+        <h2 className={styles.sectionHeading}>2. Account Data</h2>
+        <p className={styles.paragraph}>
+          When you subscribe to a premium plan, we collect:
+        </p>
+        <ul className={styles.list}>
+          <li className={styles.listItem}>
+            <strong>Email Address:</strong> Used for billing receipts, account
+            management, and subscription notifications
+          </li>
+          <li className={styles.listItem}>
+            <strong>Extension ID:</strong> A unique identifier that links your
+            subscription to your browser installation
+          </li>
+        </ul>
+        <p className={styles.paragraph}>
+          This account data is stored on our servers and is separate from your
+          browsing data, which remains 100% local in your browser. We use this
+          information solely to manage your subscription and provide customer
+          support.
+        </p>
+      </section>
+
+      <section className={styles.section}>
+        <h2 className={styles.sectionHeading}>3. Payment Data</h2>
+        <p className={styles.paragraph}>
+          All payment processing is handled entirely by Stripe (
+          <a
+            href="https://stripe.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={styles.link}
+          >
+            https://stripe.com
+          </a>
+          ). We never see, store, or have access to your credit card number or
+          payment details. Stripe may collect additional information in accordance
+          with their privacy policy, available at{' '}
+          <a
+            href="https://stripe.com/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={styles.link}
+          >
+            https://stripe.com/privacy
+          </a>
+          . By subscribing, you agree to Stripe's data handling practices.
+        </p>
+      </section>
+
+      <section className={styles.section}>
+        <h2 className={styles.sectionHeading}>4. How We Use Your Information</h2>
         <p className={styles.paragraph}>
           Your data is used exclusively to:
         </p>
@@ -68,17 +118,17 @@ export default function PrivacyPage() {
         </ul>
         <p className={styles.paragraph}>
           <strong>We do NOT:</strong> Sell, share, or transmit your browsing data
-          to This Is All You Need LLC servers or any third party. Your data never
-          leaves your browser except when you explicitly send queries to your own
-          LLM API endpoint.
+          to This Is All You Need LLC servers or any third party. Your browsing
+          data never leaves your browser except when you explicitly send queries
+          to your own LLM API endpoint.
         </p>
       </section>
 
       <section className={styles.section}>
-        <h2 className={styles.sectionHeading}>3. Data Storage and Security</h2>
+        <h2 className={styles.sectionHeading}>5. Data Storage and Security</h2>
         <p className={styles.paragraph}>
-          <strong>All data is stored locally in your browser.</strong> The
-          Extension uses:
+          <strong>All browsing data is stored locally in your browser.</strong>{' '}
+          The Extension uses:
         </p>
         <ul className={styles.list}>
           <li className={styles.listItem}>
@@ -98,7 +148,27 @@ export default function PrivacyPage() {
       </section>
 
       <section className={styles.section}>
-        <h2 className={styles.sectionHeading}>4. Third-Party Services</h2>
+        <h2 className={styles.sectionHeading}>6. Data Retention</h2>
+        <p className={styles.paragraph}>
+          <strong>Browsing Data:</strong> Your browsing data and interest profile
+          are retained locally in your browser for as long as the Extension is
+          installed. You can manually delete this data at any time through the
+          Extension settings. When you uninstall the Extension, all browsing data
+          is automatically and permanently deleted. This data never leaves your
+          device.
+        </p>
+        <p className={styles.paragraph}>
+          <strong>Account Data:</strong> If you subscribe to a premium plan, your
+          account data (email address and extension ID) is retained on our servers
+          while your subscription is active. After you cancel your subscription,
+          we retain your account data for 90 days to allow for reactivation, after
+          which it is deleted upon request. You can request immediate deletion by
+          contacting privacy@thisisallyouneed.com.
+        </p>
+      </section>
+
+      <section className={styles.section}>
+        <h2 className={styles.sectionHeading}>7. Third-Party Services</h2>
         <p className={styles.paragraph}>
           The Extension communicates with your chosen LLM API provider (e.g.,
           OpenAI, Anthropic, Ollama) only when you explicitly submit a query or
@@ -125,13 +195,13 @@ export default function PrivacyPage() {
       </section>
 
       <section className={styles.section}>
-        <h2 className={styles.sectionHeading}>5. Your Rights</h2>
+        <h2 className={styles.sectionHeading}>8. Your Rights</h2>
         <p className={styles.paragraph}>
           You have complete control over your data:
         </p>
         <ul className={styles.list}>
           <li className={styles.listItem}>
-            <strong>Access:</strong> All your data is stored locally and
+            <strong>Access:</strong> All your browsing data is stored locally and
             accessible through the Extension settings
           </li>
           <li className={styles.listItem}>
@@ -154,18 +224,7 @@ export default function PrivacyPage() {
       </section>
 
       <section className={styles.section}>
-        <h2 className={styles.sectionHeading}>6. Data Retention</h2>
-        <p className={styles.paragraph}>
-          Your browsing data and interest profile are retained locally in your
-          browser for as long as the Extension is installed. You can manually
-          delete this data at any time through the Extension settings. When you
-          uninstall the Extension, all data is automatically and permanently
-          deleted.
-        </p>
-      </section>
-
-      <section className={styles.section}>
-        <h2 className={styles.sectionHeading}>7. Children's Privacy</h2>
+        <h2 className={styles.sectionHeading}>9. Children's Privacy</h2>
         <p className={styles.paragraph}>
           The Extension is not intended for users under 13 years of age. We do
           not knowingly collect information from children under 13. If we become
@@ -176,7 +235,7 @@ export default function PrivacyPage() {
       </section>
 
       <section className={styles.section}>
-        <h2 className={styles.sectionHeading}>8. Changes to This Policy</h2>
+        <h2 className={styles.sectionHeading}>10. Changes to This Policy</h2>
         <p className={styles.paragraph}>
           This Is All You Need LLC may update this Privacy Policy from time to
           time. We will notify you of any material changes by posting the updated
@@ -187,7 +246,7 @@ export default function PrivacyPage() {
       </section>
 
       <section className={styles.section}>
-        <h2 className={styles.sectionHeading}>9. Contact Information</h2>
+        <h2 className={styles.sectionHeading}>11. Contact Information</h2>
         <p className={styles.paragraph}>
           If you have any questions about this Privacy Policy or our privacy
           practices, please contact us at:

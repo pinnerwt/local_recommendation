@@ -1,4 +1,5 @@
-Use TypeScript + WXT for the development
+Use TypeScript + WXT for the extension development
+Use python 3.12 with `uv` for python package management.
 Tests should be co-located as *.test.ts
 Use `Bun test` for tests.
 

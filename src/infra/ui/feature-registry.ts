@@ -1,3 +1,5 @@
+import { createLogger } from '../../infra/logging/logger.ts';
+
 export interface PageContext {
   url: string;
   domain: string;
@@ -9,6 +11,8 @@ export interface FeatureModule {
   mount: (container: HTMLElement) => void;
   unmount: () => void;
 }
+
+const log = createLogger('content:registry');
 
 export class FeatureRegistry {
   private readonly registered: FeatureModule[] = [];
@@ -28,11 +32,18 @@ export class FeatureRegistry {
     toggles?: Record<string, boolean>,
   ): void {
     for (const feature of this.registered) {
-      if (toggles && toggles[feature.id] === false) continue;
-      if (!feature.shouldActivate(context.url, context)) continue;
+      if (toggles && toggles[feature.id] === false) {
+        log.debug('feature skipped (toggle off)', { featureId: feature.id });
+        continue;
+      }
+      if (!feature.shouldActivate(context.url, context)) {
+        log.debug('feature skipped (shouldActivate false)', { featureId: feature.id });
+        continue;
+      }
 
       feature.mount(container);
       this.activeIds.add(feature.id);
+      log.debug('feature mounted', { featureId: feature.id });
     }
   }
 
@@ -40,6 +51,7 @@ export class FeatureRegistry {
     for (const feature of this.registered) {
       if (this.activeIds.has(feature.id)) {
         feature.unmount();
+        log.debug('feature unmounted', { featureId: feature.id });
       }
     }
     this.activeIds.clear();

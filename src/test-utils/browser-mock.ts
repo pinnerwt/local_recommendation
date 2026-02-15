@@ -70,6 +70,8 @@ export function setupBrowserMock() {
     sendMessage: async () => undefined,
     onMessage: createEvent(),
     onConnect: createEvent(),
+    onInstalled: createEvent(),
+    onStartup: createEvent(),
     getURL: (path: string) => `chrome-extension://test-id${path}`,
     getManifest: () => ({ manifest_version: 3 }),
   };
@@ -85,15 +87,30 @@ export function setupBrowserMock() {
   const mockChrome = {
     runtime,
     storage,
-    tabs: { query: async () => [], sendMessage: async () => {} },
+    tabs: {
+      query: async () => [],
+      sendMessage: async () => {},
+      create: async () => ({ id: 1 }),
+      update: async () => ({}),
+      onUpdated: createEvent(),
+      onActivated: createEvent(),
+    },
+    scripting: {
+      executeScript: async () => [],
+    },
     action: { setIcon: async () => {}, onClicked: createEvent() },
     alarms: { create: () => {}, onAlarm: createEvent() },
     notifications: { create: async () => '', onClicked: createEvent() },
     offscreen: { createDocument: async () => {} },
+    sidePanel: { setPanelBehavior: async () => {} },
   };
 
   (globalThis as Record<string, unknown>).chrome = mockChrome;
   (globalThis as Record<string, unknown>).browser = mockChrome;
+
+  if (!('screen' in globalThis) || !(globalThis as Record<string, unknown>).screen) {
+    (globalThis as Record<string, unknown>).screen = { width: 1920, height: 1080 };
+  }
 
   return mockChrome;
 }

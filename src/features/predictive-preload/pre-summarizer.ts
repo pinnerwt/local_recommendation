@@ -1,3 +1,4 @@
+import { createLogger } from '../../infra/logging/logger.ts';
 import type { Prediction } from './predictor.ts';
 
 export interface PreSummary {
@@ -15,6 +16,7 @@ export interface SummarizerDeps {
 
 const MIN_CONFIDENCE = 0.6;
 const MAX_SUMMARIES = 3;
+const log = createLogger('feature:predictive-preload');
 
 export class PreSummarizer {
   constructor(private readonly deps: SummarizerDeps) {}
@@ -42,11 +44,12 @@ export class PreSummarizer {
           title: prediction.title,
           summary: summaryText,
         };
-        await this.deps.cachePut(summary);
-        results.push(summary);
-      } catch {
-        continue;
-      }
+       await this.deps.cachePut(summary);
+         results.push(summary);
+       } catch (e) {
+         log.error('pre-summarize failed', e);
+         continue;
+       }
     }
 
     return results;

@@ -1,8 +1,12 @@
 import { onMessage as rpcOnMessage } from '../../infra/messaging/rpc.ts';
+import { createLogger } from '../../infra/logging/logger.ts';
+import { withRetry } from '../../infra/retry.ts';
+import { measureAsync } from '../../infra/performance/measure.ts';
 import type {
   BrowsingContext,
   CompletionRequest,
   ExtractionPlan,
+  LlmHistoryEntry,
   ProtocolMap,
   RecommendedPage,
   TokenUsage,
@@ -28,6 +32,7 @@ import {
   setCachedExtractionPlan,
   appendUserSignal,
   getRecentHistory,
+  queryRecentHistory,
   getUserEmbedding,
   getTrendingContent,
   getFeedbackScores,
@@ -35,11 +40,45 @@ import {
   setRecommendationCheckpoint,
   getScorerCheckpoint,
   setScorerCheckpoint,
+  getSubscriptionStatus,
+  setSubscriptionStatus,
+  getLicenseToken,
+  setLicenseToken,
+  getTrialActivatedAt,
+  setTrialActivatedAt,
+  getBackendUrl,
+  getFilterMode,
+  setFilterMode,
+  getLlmHistory,
+  getPerformanceMetrics,
+  appendLlmHistoryEntry,
 } from '../../infra/storage/state-store.ts';
+import { debugLogs, syncMetadata } from '../../infra/storage/settings.ts';
+import {
+  exportAllDataAsJson,
+  importData as importDataFn,
+  deleteAllData as deleteAllDataFn,
+  getStorageStats as getStorageStatsFn,
+  type ExportedData as ExportedDataType,
+} from '../../infra/memory/portability.ts';
+import type { StoreName } from '../../infra/memory/stores.ts';
+import { executeSyncCycle, deleteRemoteData } from './sync-runner.ts';
+import {
+  isLicenseCacheValid,
+  shouldRefreshLicense,
+} from '../../infra/subscription/license.ts';
+import { DEFAULT_SUBSCRIPTION_STATUS } from '../../infra/subscription/storage.ts';
+import { FREE_FEATURES, ALL_FEATURES, PREMIUM_FEATURES } from '../../infra/subscription/constants.ts';
+import type { SubscriptionStatus, SubscriptionTier } from '../../infra/subscription/types.ts';
 import {
   OpenAiCompatibleClient,
+  validateLlmConfig,
   type StreamSession,
+  type StreamCallbacks,
 } from '../../infra/llm/client.ts';
+import { handleStreamPorts as rpcHandleStreamPorts } from '../../infra/messaging/rpc.ts';
+import type { StreamPortHandler } from '../../infra/messaging/rpc.ts';
+import type { LlmConfig } from '../../infra/messaging/contracts.ts';
 import { TokenCounter } from '../../infra/llm/token-counter.ts';
 import { RecommendationPipeline } from '../../infra/recommendation/pipeline.ts';
 import { CandidateGenerator } from '../../infra/recommendation/candidate-gen.ts';
@@ -56,6 +95,8 @@ type MessageRegistrar = <K extends keyof ProtocolMap>(
   ) => Promise<ReturnType<ProtocolMap[K]>>,
 ) => void;
 
+const log = createLogger('bg:handlers');
+const streamLog = createLogger('bg:stream');
 const activeStreams = new Map<string, StreamSession>();
 
 function createJobId(prefix: string): string {
@@ -79,6 +120,101 @@ function toPeriodThreshold(period: Period, now: number): number {
       return now - 30 * 24 * 60 * 60 * 1000;
     case 'all':
       return Number.NEGATIVE_INFINITY;
+  }
+}
+
+type BackendTrialActivateResponse = {
+  license_token: string;
+  tier: string;
+  trial: boolean;
+  expires_at?: string;
+};
+
+type BackendLicenseValidateResponse = {
+  valid: boolean;
+  tier: string;
+  trial: boolean;
+  features_enabled: string[];
+  expires_at?: string;
+};
+
+type BackendCheckoutResponse = {
+  checkout_url: string;
+};
+
+type BackendBillingPortalResponse = {
+  portal_url: string;
+};
+
+function createFreeStatus(): SubscriptionStatus {
+  const now = Date.now();
+  return {
+    tier: 'free',
+    trial: false,
+    expiresAt: '',
+    featuresEnabled: [...FREE_FEATURES],
+    lastValidated: now,
+    cachedAt: now,
+  };
+}
+
+function mapBackendToSubscriptionStatus(backendResponse: {
+  tier: string;
+  trial: boolean;
+  features_enabled: string[];
+  expires_at?: string;
+}): SubscriptionStatus {
+  return {
+    tier: backendResponse.tier as SubscriptionTier,
+    trial: backendResponse.trial,
+    expiresAt: backendResponse.expires_at ?? '',
+    featuresEnabled: backendResponse.features_enabled,
+    lastValidated: Date.now(),
+    cachedAt: Date.now(),
+  };
+}
+
+async function refreshLicenseFromBackend(
+  cachedStatus: SubscriptionStatus,
+  backend: string,
+): Promise<{ status: SubscriptionStatus; success: boolean }> {
+  const token = await getLicenseToken();
+  if (!token) {
+    return { status: cachedStatus, success: false };
+  }
+
+  try {
+    const response = await withRetry(() => fetch(`${backend}/api/v1/license/validate`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }));
+
+    if (response.status === 401) {
+      const freeStatus = createFreeStatus();
+      await setLicenseToken('');
+      await setSubscriptionStatus(freeStatus);
+      return { status: freeStatus, success: true };
+    }
+
+    if (!response.ok) {
+      return { status: cachedStatus, success: false };
+    }
+
+    const payload = await response.json() as BackendLicenseValidateResponse;
+    if (!payload.valid) {
+      const freeStatus = createFreeStatus();
+      await setLicenseToken('');
+      await setSubscriptionStatus(freeStatus);
+      return { status: freeStatus, success: true };
+    }
+    const normalized = mapBackendToSubscriptionStatus(payload);
+    await setSubscriptionStatus(normalized);
+    return { status: normalized, success: true };
+  } catch (e) {
+    log.error('backend license refresh failed', e);
+    return { status: cachedStatus, success: false };
   }
 }
 
@@ -112,7 +248,8 @@ async function scoreCandidatesWithLlm(
       } else {
         results.push(0.5);
       }
-    } catch {
+    } catch (e) {
+      log.error('LLM scoring failed for candidate', e);
       results.push(0.5);
     }
   }
@@ -125,7 +262,7 @@ async function runRecommendations(context: BrowsingContext): Promise<Recommended
   const client = new OpenAiCompatibleClient(config);
 
   const candidateGen = new CandidateGenerator({
-    getRecentHistory,
+    getRecentHistory: () => queryRecentHistory(7),
     getUserEmbedding,
     getTrendingContent,
   });
@@ -259,6 +396,14 @@ export function registerMessageHandlers(
     return getWhitelistedDomains();
   });
 
+  register('getFilterMode', async () => {
+    return getFilterMode();
+  });
+
+  register('setFilterMode', async ({ data }) => {
+    await setFilterMode(data.mode);
+  });
+
   register('muteDomain', async ({ data }) => {
     await muteDomain(data.domain, data.durationMs);
   });
@@ -274,6 +419,172 @@ export function registerMessageHandlers(
   register('toggleFeature', async ({ data }) => {
     await toggleFeature(data.featureId, data.enabled);
   });
+
+  register('getSubscriptionStatus', async () => {
+    try {
+      const cachedStatus = await getSubscriptionStatus();
+      const cacheValid = isLicenseCacheValid(cachedStatus);
+
+      if (cacheValid && !shouldRefreshLicense(cachedStatus)) {
+        return cachedStatus;
+      }
+
+      const backend = await getBackendUrl();
+      if (!backend) {
+        return cacheValid ? cachedStatus : DEFAULT_SUBSCRIPTION_STATUS;
+      }
+
+      const { status, success } = await refreshLicenseFromBackend(cachedStatus, backend);
+      if (success) {
+        return status;
+      }
+
+      if (isLicenseCacheValid(cachedStatus)) {
+        return cachedStatus;
+      }
+
+      return DEFAULT_SUBSCRIPTION_STATUS;
+    } catch (e) {
+      log.error('getSubscriptionStatus failed', e);
+      return DEFAULT_SUBSCRIPTION_STATUS;
+    }
+  });
+
+  register('activateTrial', async ({ data }) => {
+    try {
+      const backend = await getBackendUrl();
+      if (!backend) {
+        return {
+          licenseToken: await getLicenseToken(),
+          status: await getSubscriptionStatus(),
+        };
+      }
+
+      const response = await fetch(`${backend}/api/v1/trial/activate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          extension_id: chrome.runtime.id,
+          fingerprint: data.fingerprint,
+        }),
+      });
+
+      if (!response.ok) {
+        return {
+          licenseToken: await getLicenseToken(),
+          status: await getSubscriptionStatus(),
+        };
+      }
+
+      const payload = await response.json() as BackendTrialActivateResponse;
+      const normalizedTier: SubscriptionTier = payload.tier === 'premium' || payload.tier === 'trial'
+        ? payload.tier
+        : 'free';
+      const now = Date.now();
+      const status: SubscriptionStatus = {
+        tier: normalizedTier,
+        trial: payload.trial,
+        expiresAt: payload.expires_at ?? '',
+        featuresEnabled: normalizedTier === 'free' ? [...FREE_FEATURES] : [...ALL_FEATURES],
+        lastValidated: now,
+        cachedAt: now,
+      };
+      await setLicenseToken(payload.license_token);
+      await setSubscriptionStatus(status);
+
+      const existingActivation = await getTrialActivatedAt();
+      await setTrialActivatedAt(existingActivation ?? now);
+
+      return {
+        licenseToken: payload.license_token,
+        status,
+      };
+    } catch (e) {
+      log.error('activateTrial failed', e);
+      return {
+        licenseToken: await getLicenseToken(),
+        status: await getSubscriptionStatus(),
+      };
+    }
+  });
+
+  register('refreshLicense', async () => {
+    const cachedStatus = await getSubscriptionStatus();
+    try {
+      const backend = await getBackendUrl();
+      if (!backend) {
+        return cachedStatus;
+      }
+
+      const { status } = await refreshLicenseFromBackend(cachedStatus, backend);
+      return status;
+    } catch (e) {
+      log.error('refreshLicense failed', e);
+      return cachedStatus;
+    }
+  });
+
+  register('getCheckoutUrl', async ({ data }) => {
+    try {
+      const backend = await getBackendUrl();
+      const token = await getLicenseToken();
+      if (!backend) {
+        return { checkoutUrl: '' };
+      }
+
+      const response = await withRetry(() => fetch(`${backend}/api/v1/checkout/create`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          extension_id: chrome.runtime.id,
+          plan: data.plan,
+          email: data.email,
+        }),
+      }));
+
+      if (!response.ok) {
+        return { checkoutUrl: '' };
+      }
+
+       const payload = await response.json() as BackendCheckoutResponse;
+       return { checkoutUrl: payload.checkout_url };
+     } catch (e) {
+       log.error('getCheckoutUrl failed', e);
+       return { checkoutUrl: '' };
+     }
+   });
+
+  register('getBillingPortalUrl', async () => {
+    try {
+      const backend = await getBackendUrl();
+      const token = await getLicenseToken();
+      if (!backend) {
+        return { portalUrl: '' };
+      }
+
+      const response = await withRetry(() => fetch(`${backend}/api/v1/billing-portal`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }));
+
+      if (!response.ok) {
+        return { portalUrl: '' };
+      }
+
+       const payload = await response.json() as BackendBillingPortalResponse;
+       return { portalUrl: payload.portal_url };
+     } catch (e) {
+       log.error('getBillingPortalUrl failed', e);
+       return { portalUrl: '' };
+     }
+   });
 
   register('getSettings', async () => {
     const llm = await getLlmConfig();
@@ -297,13 +608,53 @@ export function registerMessageHandlers(
       const jobId = createJobId('stream');
       const session = deps.streamCompletion(data);
       activeStreams.set(jobId, session);
-      void session.done.finally(() => {
+      void measureAsync('llm:stream', () => session.done, { featureId: data.featureId }).finally(() => {
         activeStreams.delete(jobId);
       });
       return jobId;
     }
 
-    const output = await deps.requestCompletion(data);
+    const start = performance.now();
+    let retryCount = 0;
+    let completionError: string | undefined;
+    let output: string | undefined;
+
+    try {
+      output = await measureAsync('llm:completion', () =>
+        withRetry(() => {
+          retryCount++;
+          return deps.requestCompletion(data);
+        }),
+        { featureId: data.featureId },
+      );
+      retryCount = Math.max(0, retryCount - 1);
+    } catch (error) {
+      retryCount = Math.max(0, retryCount - 1);
+      completionError = error instanceof Error ? error.message : String(error);
+      throw error;
+    } finally {
+      const durationMs = Math.round(performance.now() - start);
+      const config = await deps.getLlmConfig();
+      const truncateMsg = (msg: { role: string; content: string }) => ({
+        role: msg.role,
+        content: msg.content.length > 200 ? msg.content.slice(0, 200) + '...' : msg.content,
+      });
+      const rawResponse = output ?? '';
+      const historyEntry: LlmHistoryEntry = {
+        featureId: data.featureId,
+        model: config.model,
+        messages: data.messages.map(truncateMsg),
+        response: rawResponse.length > 500 ? rawResponse.slice(0, 500) + '...' : rawResponse,
+        inputTokens: deps.countTokens(serializeMessages(data.messages)),
+        outputTokens: deps.countTokens(output ?? ''),
+        durationMs,
+        timestamp: Date.now(),
+        retryCount,
+        ...(completionError ? { error: completionError } : {}),
+      };
+      void appendLlmHistoryEntry(historyEntry);
+    }
+
     const inputText = serializeMessages(data.messages);
     const usage: TokenUsage = {
       featureId: data.featureId,
@@ -328,7 +679,7 @@ export function registerMessageHandlers(
   });
 
   register('getRecommendations', async ({ data }) => {
-    return deps.getRecommendations(data);
+    return measureAsync('recommendation:pipeline', () => deps.getRecommendations(data));
   });
 
   register('getExtractionPlan', async ({ data }) => {
@@ -350,9 +701,246 @@ export function registerMessageHandlers(
     await chrome.tabs.create({ url, active: false });
   });
 
+  register('openSettings', async () => {
+    const settingsUrl = chrome.runtime.getURL('/settings.html');
+    const existing = await chrome.tabs.query({ url: settingsUrl });
+    if (existing[0]?.id) {
+      await chrome.tabs.update(existing[0].id, { active: true });
+    } else {
+      await chrome.tabs.create({ url: settingsUrl, active: false });
+    }
+  });
+
   register('getTokenUsage', async ({ data }) => {
     const usage = await deps.getTokenUsageRecords();
     const threshold = toPeriodThreshold(data.period, Date.now());
     return usage.filter((record) => record.timestamp >= threshold);
   });
+
+  register('getDebugState', async () => {
+    const toggles = await getFeatureToggles();
+    const status = await getSubscriptionStatus();
+    const config = await getLlmConfig();
+    const mode = await getFilterMode();
+    const domains = await getWhitelistedDomains();
+
+    const features: Record<string, { enabled: boolean; gated: boolean }> = {};
+    for (const featureId of ALL_FEATURES) {
+      const enabled = toggles[featureId as keyof typeof toggles] ?? false;
+      const gated = (PREMIUM_FEATURES as readonly string[]).includes(featureId) && status.tier === 'free';
+      features[featureId] = { enabled, gated };
+    }
+
+    return {
+      features,
+      llmConfigured: validateLlmConfig(config),
+      filterMode: mode,
+      domainCount: domains.length,
+      subscriptionTier: status.tier,
+    };
+  });
+
+  register('getLlmHistory', async ({ data }) => {
+    const entries = await getLlmHistory();
+    const sorted = [...entries].reverse();
+    if (data.limit !== undefined && data.limit > 0) {
+      return sorted.slice(0, data.limit);
+    }
+    return sorted;
+  });
+
+  register('getPerformanceMetrics', async ({ data }) => {
+    const entries = await getPerformanceMetrics();
+    const sorted = [...entries].reverse();
+    if (data.limit !== undefined && data.limit > 0) {
+      return sorted.slice(0, data.limit);
+    }
+    return sorted;
+  });
+
+  register('getDebugLogs', async () => {
+    return debugLogs.getValue();
+  });
+
+  register('openDebugPanel', async () => {
+    const debugPanelUrl = chrome.runtime.getURL('/debug-panel.html');
+    const existing = await chrome.tabs.query({ url: debugPanelUrl });
+    if (existing[0]?.id) {
+      await chrome.tabs.update(existing[0].id, { active: true });
+    } else {
+      await chrome.tabs.create({ url: debugPanelUrl, active: false });
+    }
+  });
+
+  register('getSyncStatus', async () => {
+    const meta = await syncMetadata.getValue();
+    return {
+      state: meta.lastSyncStatus === 'never' ? 'idle' : meta.lastSyncStatus,
+      lastSyncAt: meta.lastSyncTimestamp || null,
+      lastError: meta.lastSyncError,
+      pendingChanges: meta.pendingChanges,
+    };
+  });
+
+  register('triggerSync', async () => {
+    const status = await getSubscriptionStatus();
+    if (status.tier === 'free') {
+      log.info('sync skipped: free tier');
+      return;
+    }
+    await executeSyncCycle(log);
+  });
+
+  register('getSyncMetadata', async () => {
+    return syncMetadata.getValue();
+  });
+
+  register('exportData', async () => {
+    return exportAllDataAsJson();
+  });
+
+  register('importData', async ({ data }) => {
+    const parsed = JSON.parse(data.json) as ExportedDataType;
+    const result = await importDataFn(parsed, data.stores as StoreName[]);
+    return result;
+  });
+
+  register('deleteAllData', async ({ data }) => {
+    const remoteDelete = data.includeCloud
+      ? async () => { await deleteRemoteData(); }
+      : undefined;
+    await deleteAllDataFn(data.includeCloud, remoteDelete);
+    return { deleted: true };
+  });
+
+  register('getStorageStats', async () => {
+    return getStorageStatsFn();
+  });
+}
+
+// ── Stream Port Handler ──────────────────────────────────────────────
+
+export interface StreamableClient {
+  streamCompletion(request: CompletionRequest, callbacks?: StreamCallbacks): StreamSession;
+}
+
+export interface StreamHandlerDeps {
+  getLlmConfig: () => Promise<LlmConfig>;
+  handleStreamPorts: (portName: string, handler: StreamPortHandler) => void;
+  createClient?: (config: LlmConfig) => StreamableClient;
+  queryActiveTabs?: () => Promise<Array<{ id?: number; url?: string }>>;
+  executeScript?: (tabId: number) => Promise<{ title: string; text: string } | null>;
+}
+
+export function createStreamHandlerDeps(): StreamHandlerDeps {
+  return {
+    getLlmConfig,
+    handleStreamPorts: rpcHandleStreamPorts,
+  };
+}
+
+export function registerStreamHandler(deps: StreamHandlerDeps): void {
+  deps.handleStreamPorts('browser-agent-stream', (port, message) => {
+    void handleStreamRequest(deps, port, message);
+  });
+}
+
+const PAGE_CONTENT_LIMIT = 8000;
+
+export function buildPageContextMessage(pageInfo: { url: string; title: string; content: string }): { role: 'system'; content: string } {
+  let content = pageInfo.content;
+  let truncated = false;
+  if (content.length > PAGE_CONTENT_LIMIT) {
+    content = content.slice(0, PAGE_CONTENT_LIMIT);
+    truncated = true;
+  }
+  const text = `You are a helpful browser assistant. The user is currently viewing this webpage:\n\nURL: ${pageInfo.url}\nTitle: ${pageInfo.title}\n\nPage Content:\n${content}${truncated ? '\n\n[Content truncated at 8,000 characters]' : ''}`;
+  return { role: 'system' as const, content: text };
+}
+
+export async function fetchPageContent(
+  deps: Pick<StreamHandlerDeps, 'queryActiveTabs' | 'executeScript'>
+): Promise<{ url: string; title: string; content: string } | null> {
+  try {
+    const queryTabs = deps.queryActiveTabs ?? (() => chrome.tabs.query({ active: true, currentWindow: true }));
+    const tabs = await queryTabs();
+    const tab = tabs[0];
+    if (!tab?.id || !tab.url) return null;
+
+    const execScript = deps.executeScript ?? (async (tabId: number) => {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => ({ title: document.title, text: document.body?.innerText ?? '' }),
+      });
+      return results?.[0]?.result ?? null;
+    });
+
+     const result = await execScript(tab.id);
+     if (!result) return null;
+
+     return { url: tab.url, title: result.title, content: result.text };
+   } catch (e) {
+     log.error('failed to fetch page content', e);
+     return null;
+   }
+ }
+
+async function handleStreamRequest(
+  deps: StreamHandlerDeps,
+  port: { postMessage: (msg: unknown) => void; onDisconnect: { addListener: (fn: () => void) => void } },
+  message: unknown,
+): Promise<void> {
+  try {
+    const msg = message as { messages: CompletionRequest['messages']; featureId: CompletionRequest['featureId'] };
+    streamLog.info('stream request received', { featureId: msg.featureId });
+
+    const config = await deps.getLlmConfig();
+
+    if (!validateLlmConfig(config)) {
+      streamLog.warn('LLM not configured, rejecting stream request');
+      port.postMessage({ type: 'error', data: 'LLM not configured. Please set your API key, URL, and model in Settings.' });
+      port.postMessage({ type: 'done' });
+      return;
+    }
+
+    const client = deps.createClient?.(config) ?? new OpenAiCompatibleClient(config);
+
+    const pageContent = await fetchPageContent(deps);
+    if (pageContent) {
+      streamLog.debug('page context attached', { url: pageContent.url, contentLength: pageContent.content.length });
+    }
+    const messagesWithContext = pageContent
+      ? [buildPageContextMessage(pageContent), ...msg.messages]
+      : msg.messages;
+
+    const request: CompletionRequest = {
+      messages: messagesWithContext,
+      featureId: msg.featureId,
+      stream: true,
+    };
+
+    const callbacks: StreamCallbacks = {
+      onChunk: (chunk: string) => {
+        port.postMessage({ type: 'chunk', data: chunk });
+      },
+      onDone: () => {
+        port.postMessage({ type: 'done' });
+      },
+      onError: (error: Error) => {
+        port.postMessage({ type: 'error', data: error.message });
+      },
+    };
+
+    const session = client.streamCompletion(request, callbacks);
+
+    port.onDisconnect.addListener(() => {
+      streamLog.info('stream port disconnected, cancelling session');
+      session.cancel();
+    });
+  } catch (error: unknown) {
+    streamLog.error('stream handler failed', error);
+    const errMsg = error instanceof Error ? error.message : 'Stream failed';
+    port.postMessage({ type: 'error', data: errMsg });
+    port.postMessage({ type: 'done' });
+  }
 }

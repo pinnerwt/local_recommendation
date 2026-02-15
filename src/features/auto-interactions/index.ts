@@ -1,10 +1,13 @@
 import type { FeatureModule } from '../../infra/ui/feature-registry.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
+import { createLogger } from '../../infra/logging/logger.ts';
+import { extractJsonFromLlm } from '../../infra/llm/extract-json.ts';
 import { detectCommentInputs } from './reply-detector.ts';
 import { ToneProfiler, type ToneProfile } from './tone-profiler.ts';
 import { ReplyGenerator } from './reply-generator.ts';
 
 const SOCIAL_PLATFORMS = ['github.com', 'linkedin.com'];
+const log = createLogger('feature:auto-interactions');
 
 let injectedButtons: HTMLButtonElement[] = [];
 let toneProfiler: ToneProfiler | null = null;
@@ -38,7 +41,8 @@ const autoInteractionsModule: FeatureModule = {
     try {
       const domain = new URL(url).hostname;
       return SOCIAL_PLATFORMS.some((platform) => domain.includes(platform));
-    } catch {
+    } catch (e) {
+      log.error('shouldActivate failed', e);
       return false;
     }
   },
@@ -60,16 +64,17 @@ const autoInteractionsModule: FeatureModule = {
           ],
           featureId: 'auto-interactions',
         });
-        try {
-          return JSON.parse(response) as ToneProfile;
-        } catch {
-          return {
-            formality: 'mixed',
-            verbosity: 'mixed',
-            sentiment: 'neutral',
-            commonPhrases: [],
-          };
-        }
+         try {
+           return JSON.parse(extractJsonFromLlm(response)) as ToneProfile;
+         } catch (e) {
+           log.error('tone analysis failed', e);
+           return {
+             formality: 'mixed',
+             verbosity: 'mixed',
+             sentiment: 'neutral',
+             commonPhrases: [],
+           };
+         }
       },
       loadProfile: async () => undefined,
       saveProfile: async () => {},
@@ -131,10 +136,11 @@ const autoInteractionsModule: FeatureModule = {
                 } else if ('innerText' in input) {
                   input.innerText = reply;
                 }
-              }
-            }
-          } catch {
-          } finally {
+             }
+           }
+           } catch (e) {
+             log.error('reply generation failed', e);
+           } finally {
             button.textContent = 'Draft Reply';
             button.disabled = false;
           }

@@ -1,8 +1,11 @@
 import '../../test-utils/setup.ts';
 import { describe, it, expect, beforeEach, mock } from 'bun:test';
+import type { FeatureToggles } from '../../infra/messaging/contracts.ts';
 import type { SignalReporter } from '../../infra/recommendation/signal-collector.ts';
 import { FeatureRegistry } from '../../infra/ui/feature-registry.ts';
 import { SignalCollector } from '../../infra/recommendation/signal-collector.ts';
+import { mergeTogglesWithEntitlements } from '../../infra/subscription/license.ts';
+import type { SubscriptionStatus } from '../../infra/subscription/types.ts';
 
 const sendMessageMock = mock(async () => ({
   llm: { url: 'https://api.openai.com/v1', apiKey: 'sk-test', model: 'gpt-4o' },
@@ -28,10 +31,31 @@ mock.module('../../infra/ui/breathing-light.ts', () => ({
   },
 }));
 
+mock.module('../../infra/logging/logger.ts', () => ({
+  createLogger: () => ({
+    debug: mock(() => {}),
+    info: mock(() => {}),
+    warn: mock(() => {}),
+    error: mock(() => {}),
+  }),
+}));
+
+const measureAsyncCalls: Array<{ op: string; meta?: unknown }> = [];
+mock.module('../../infra/performance/measure.ts', () => ({
+  measureAsync: async (op: string, fn: () => Promise<unknown>, meta?: unknown) => {
+    measureAsyncCalls.push({ op, meta });
+    return fn();
+  },
+  _getBuffer: () => [],
+  _clearBuffer: () => {},
+  _flushBuffer: async () => {},
+}));
+
 type BootstrapDeps = {
   isDomainWhitelisted: (domain: string) => Promise<boolean>;
   isDomainMuted: (domain: string) => Promise<boolean>;
-  getFeatureToggles: () => Promise<Record<string, boolean>>;
+  getFeatureToggles: () => Promise<FeatureToggles>;
+  getSubscriptionStatus: () => Promise<SubscriptionStatus>;
   mountShadowRoot: (doc: Document) => { container: HTMLElement };
   createRegistry: () => FeatureRegistry;
   createSignalCollector: (
@@ -82,15 +106,30 @@ describe('content bootstrap', () => {
   });
 
   const createDeps = (overrides: Partial<BootstrapDeps> = {}) => {
-    const toggles = {
+    const toggles: FeatureToggles = {
       'predictive-preload': true,
       'web-summaries': false,
+      'auto-interactions': true,
+      'content-filter': true,
+      'discovery-feed': true,
+      'temporal-routines': true,
+      'intent-labeling': true,
+      'browser-agent': true,
     };
     const container = {} as HTMLElement;
+    const subscriptionStatus: SubscriptionStatus = {
+      tier: 'free',
+      trial: false,
+      expiresAt: '1970-01-01T00:00:00.000Z',
+      featuresEnabled: [],
+      lastValidated: 0,
+      cachedAt: 0,
+    };
 
     const isDomainWhitelisted = mock(async () => true);
     const isDomainMuted = mock(async () => false);
     const getFeatureToggles = mock(async () => toggles);
+    const getSubscriptionStatus = mock(async () => subscriptionStatus);
     const mountShadowRoot = mock(() => ({ container }));
 
     const registry = new FeatureRegistry();
@@ -117,6 +156,7 @@ describe('content bootstrap', () => {
       isDomainWhitelisted,
       isDomainMuted,
       getFeatureToggles,
+      getSubscriptionStatus,
       mountShadowRoot,
       createRegistry,
       createSignalCollector,
@@ -133,6 +173,7 @@ describe('content bootstrap', () => {
         isDomainWhitelisted,
         isDomainMuted,
         getFeatureToggles,
+        getSubscriptionStatus,
         mountShadowRoot,
         createRegistry,
         activateAll,
@@ -186,6 +227,14 @@ describe('content bootstrap', () => {
     const { deps, mocks } = createDeps();
 
     const result = await bootstrapContentScript(deps);
+    const expectedMergedToggles = mergeTogglesWithEntitlements(mocks.toggles, {
+      tier: 'free',
+      trial: false,
+      expiresAt: '1970-01-01T00:00:00.000Z',
+      featuresEnabled: [],
+      lastValidated: 0,
+      cachedAt: 0,
+    });
 
     expect(result.activated).toBe(true);
     expect(result.registry).toBe(mocks.registry);
@@ -193,7 +242,7 @@ describe('content bootstrap', () => {
     expect(mocks.activateAll).toHaveBeenCalledWith(
       mocks.container,
       { url: 'https://example.com/path', domain: 'example.com' },
-      mocks.toggles,
+      expectedMergedToggles,
     );
   });
 
@@ -218,11 +267,173 @@ describe('content bootstrap', () => {
     await bootstrapContentScript(deps);
 
     expect(mocks.getFeatureToggles).toHaveBeenCalledTimes(1);
+    expect(mocks.getSubscriptionStatus).toHaveBeenCalledTimes(1);
     expect(mocks.activateAll).toHaveBeenCalledWith(
       mocks.container,
       { url: 'https://example.com/path', domain: 'example.com' },
-      mocks.toggles,
+      mergeTogglesWithEntitlements(mocks.toggles, {
+        tier: 'free',
+        trial: false,
+        expiresAt: '1970-01-01T00:00:00.000Z',
+        featuresEnabled: [],
+        lastValidated: 0,
+        cachedAt: 0,
+      }),
     );
+  });
+
+  describe('subscription-aware feature activation', () => {
+    const allEnabledToggles: FeatureToggles = {
+      'predictive-preload': true,
+      'web-summaries': true,
+      'auto-interactions': true,
+      'content-filter': true,
+      'discovery-feed': true,
+      'temporal-routines': true,
+      'intent-labeling': true,
+      'browser-agent': true,
+    };
+
+    const createSubscriptionStatus = (
+      tier: SubscriptionStatus['tier'],
+      trial: boolean,
+    ): SubscriptionStatus => ({
+      tier,
+      trial,
+      expiresAt: '2099-01-01T00:00:00.000Z',
+      featuresEnabled: [],
+      lastValidated: 1,
+      cachedAt: 1,
+    });
+
+    it('forces premium features off for free tier when all toggles are on', async () => {
+      const status = createSubscriptionStatus('free', false);
+      const { deps, mocks } = createDeps({
+        getFeatureToggles: mock(async () => allEnabledToggles),
+        getSubscriptionStatus: mock(async () => status),
+      });
+
+      await bootstrapContentScript(deps);
+
+      const expected = mergeTogglesWithEntitlements(allEnabledToggles, status);
+      expect(Object.values(expected).filter(Boolean)).toHaveLength(4);
+      expect(mocks.activateAll).toHaveBeenCalledWith(
+        mocks.container,
+        { url: 'https://example.com/path', domain: 'example.com' },
+        expected,
+      );
+    });
+
+    it('keeps all eight features on for premium tier when all toggles are on', async () => {
+      const status = createSubscriptionStatus('premium', false);
+      const { deps, mocks } = createDeps({
+        getFeatureToggles: mock(async () => allEnabledToggles),
+        getSubscriptionStatus: mock(async () => status),
+      });
+
+      await bootstrapContentScript(deps);
+
+      const expected = mergeTogglesWithEntitlements(allEnabledToggles, status);
+      expect(Object.values(expected).filter(Boolean)).toHaveLength(8);
+      expect(mocks.activateAll).toHaveBeenCalledWith(
+        mocks.container,
+        { url: 'https://example.com/path', domain: 'example.com' },
+        expected,
+      );
+    });
+
+    it('keeps all eight features on for trial tier when all toggles are on', async () => {
+      const status = createSubscriptionStatus('trial', true);
+      const { deps, mocks } = createDeps({
+        getFeatureToggles: mock(async () => allEnabledToggles),
+        getSubscriptionStatus: mock(async () => status),
+      });
+
+      await bootstrapContentScript(deps);
+
+      const expected = mergeTogglesWithEntitlements(allEnabledToggles, status);
+      expect(Object.values(expected).filter(Boolean)).toHaveLength(8);
+      expect(mocks.activateAll).toHaveBeenCalledWith(
+        mocks.container,
+        { url: 'https://example.com/path', domain: 'example.com' },
+        expected,
+      );
+    });
+
+    it('preserves user-disabled free feature for premium tier', async () => {
+      const status = createSubscriptionStatus('premium', false);
+      const togglesWithDisabledFreeFeature: FeatureToggles = {
+        ...allEnabledToggles,
+        'predictive-preload': false,
+      };
+      const { deps, mocks } = createDeps({
+        getFeatureToggles: mock(async () => togglesWithDisabledFreeFeature),
+        getSubscriptionStatus: mock(async () => status),
+      });
+
+      await bootstrapContentScript(deps);
+
+      const expected = mergeTogglesWithEntitlements(togglesWithDisabledFreeFeature, status);
+      expect(expected['predictive-preload']).toBe(false);
+      expect(Object.values(expected).filter(Boolean)).toHaveLength(7);
+      expect(mocks.activateAll).toHaveBeenCalledWith(
+        mocks.container,
+        { url: 'https://example.com/path', domain: 'example.com' },
+        expected,
+      );
+    });
+
+    it('treats expired trial as free tier and enables only free features', async () => {
+      const status = createSubscriptionStatus('free', false);
+      const { deps, mocks } = createDeps({
+        getFeatureToggles: mock(async () => allEnabledToggles),
+        getSubscriptionStatus: mock(async () => status),
+      });
+
+      await bootstrapContentScript(deps);
+
+      const expected = mergeTogglesWithEntitlements(allEnabledToggles, status);
+      expect(Object.values(expected).filter(Boolean)).toHaveLength(4);
+      expect(mocks.activateAll).toHaveBeenCalledWith(
+        mocks.container,
+        { url: 'https://example.com/path', domain: 'example.com' },
+        expected,
+      );
+    });
+  });
+
+  it('wraps bootstrap with measureAsync for bootstrap:total and bootstrap:activateAll', async () => {
+    const { deps } = createDeps();
+    measureAsyncCalls.length = 0;
+
+    await bootstrapContentScript(deps);
+
+    const ops = measureAsyncCalls.map((c) => c.op);
+    expect(ops).toContain('bootstrap:total');
+    expect(ops).toContain('bootstrap:activateAll');
+  });
+
+  it('measureAsync bootstrap:total includes domain metadata', async () => {
+    const { deps } = createDeps();
+    measureAsyncCalls.length = 0;
+
+    await bootstrapContentScript(deps);
+
+    const totalCall = measureAsyncCalls.find((c) => c.op === 'bootstrap:total');
+    expect(totalCall).toBeDefined();
+    expect(totalCall!.meta).toEqual({ domain: 'example.com' });
+  });
+
+  it('measureAsync bootstrap:activateAll includes domain and featureCount metadata', async () => {
+    const { deps } = createDeps();
+    measureAsyncCalls.length = 0;
+
+    await bootstrapContentScript(deps);
+
+    const activateCall = measureAsyncCalls.find((c) => c.op === 'bootstrap:activateAll');
+    expect(activateCall).toBeDefined();
+    expect((activateCall!.meta as Record<string, unknown>).domain).toBe('example.com');
+    expect(typeof (activateCall!.meta as Record<string, unknown>).featureCount).toBe('number');
   });
 
   it('enables breathing light when enableBreathingLight message is received', async () => {

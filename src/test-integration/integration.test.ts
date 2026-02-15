@@ -8,12 +8,14 @@ import {
   isDomainWhitelisted,
   toggleDomain,
   getWhitelistedDomains,
+  getFilterMode,
+  setFilterMode,
   getFeatureToggles,
   toggleFeature,
   getBreathingLightColor,
   setBreathingLightColor,
 } from '../infra/storage/state-store.ts';
-import { handleIconClick } from '../entrypoints/background/icon-toggle.ts';
+
 import {
   FeatureRegistry,
   type FeatureModule,
@@ -72,7 +74,7 @@ describe('integration flows', () => {
 
     expect(await isDomainWhitelisted(domain)).toBe(false);
 
-    const whitelisted = await handleIconClick(tab);
+    const whitelisted = await toggleDomain(domain);
     expect(whitelisted).toBe(true);
     expect(await isDomainWhitelisted(domain)).toBe(true);
 
@@ -95,7 +97,7 @@ describe('integration flows', () => {
 
     expect(registry.getActive()).toEqual(['integration-feature']);
 
-    const blacklisted = await handleIconClick(tab);
+    const blacklisted = await toggleDomain(domain);
     expect(blacklisted).toBe(false);
     expect(await isDomainWhitelisted(domain)).toBe(false);
 
@@ -103,6 +105,44 @@ describe('integration flows', () => {
       registry.deactivateAll();
     }
     expect(registry.getActive()).toEqual([]);
+  });
+
+  it('22.1b blacklist mode activates features on unlisted domains and blocks blacklisted ones', async () => {
+    await setFilterMode('blacklist');
+    expect(await getFilterMode()).toBe('blacklist');
+
+    const activeDomain = 'allowed.dev';
+    expect(await isDomainWhitelisted(activeDomain)).toBe(true);
+
+    const blockedDomain = 'blocked.dev';
+    await toggleDomain(blockedDomain);
+    expect(await isDomainWhitelisted(blockedDomain)).toBe(false);
+
+    const registry = new FeatureRegistry();
+    const feature: FeatureModule = {
+      id: 'blacklist-test-feature',
+      shouldActivate: mock(() => true),
+      mount: mock(() => {}),
+      unmount: mock(() => {}),
+    };
+    registry.register(feature);
+
+    if (await isDomainWhitelisted(activeDomain)) {
+      registry.activateAll(document.body, { url: `https://${activeDomain}/page`, domain: activeDomain });
+    }
+    expect(registry.getActive()).toEqual(['blacklist-test-feature']);
+
+    registry.deactivateAll();
+
+    if (await isDomainWhitelisted(blockedDomain)) {
+      registry.activateAll(document.body, { url: `https://${blockedDomain}/page`, domain: blockedDomain });
+    }
+    expect(registry.getActive()).toEqual([]);
+
+    const list = await getWhitelistedDomains();
+    expect(list).toContain(blockedDomain);
+
+    await setFilterMode('whitelist');
   });
 
   it('22.2 llm streaming flow sends config headers, parses SSE, and records token usage', async () => {

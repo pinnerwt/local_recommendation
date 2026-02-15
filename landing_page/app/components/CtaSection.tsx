@@ -8,8 +8,8 @@ export function CtaSection() {
       <div className={styles.inner}>
         <h2 className={styles.heading}>Ready to browse smarter?</h2>
         <p className={styles.subtext}>
-          Install the extension, connect your LLM, and let AI handle the
-          noise. Your focus is all you need.
+          Get full access to all eight AI-powered features free for 14 days.
+          No credit card required.
         </p>
         <a
           href={CHROME_STORE_URL}
@@ -17,7 +17,7 @@ export function CtaSection() {
           rel="noopener noreferrer"
           className={styles.ctaButton}
         >
-          Install Now — It&apos;s Free
+          Start Your Free Trial
         </a>
       </div>
     </section>

@@ -1,9 +1,12 @@
+import { createLogger } from '../../infra/logging/logger.ts';
 import type { TaskStep } from './intent-parser.ts';
 
 export interface ExecutorDeps {
   executeStep: (step: TaskStep) => Promise<unknown>;
   onStepUpdate: (step: TaskStep) => void;
 }
+
+const log = createLogger('feature:browser-agent');
 
 export class TaskExecutor {
   private cancelled = false;
@@ -26,14 +29,15 @@ export class TaskExecutor {
 
       try {
         await this.deps.executeStep(step);
-        step.status = 'done';
-        this.deps.onStepUpdate(this.snapshot(step));
-        completed.push(this.snapshot(step));
-      } catch {
-        step.status = 'failed';
-        this.deps.onStepUpdate(this.snapshot(step));
-        return { completed, failed: this.snapshot(step) };
-      }
+         step.status = 'done';
+         this.deps.onStepUpdate(this.snapshot(step));
+         completed.push(this.snapshot(step));
+       } catch (e) {
+         log.error('task execution failed', e);
+         step.status = 'failed';
+         this.deps.onStepUpdate(this.snapshot(step));
+         return { completed, failed: this.snapshot(step) };
+       }
     }
 
     return { completed, failed: null };

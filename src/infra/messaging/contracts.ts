@@ -1,4 +1,5 @@
 import { defineExtensionMessaging } from '@webext-core/messaging';
+import type { SubscriptionStatus } from '../subscription/types.ts';
 
 // ── Domain Types ─────────────────────────────────────────────────────
 
@@ -73,6 +74,34 @@ export interface TokenUsage {
   timestamp: number;
 }
 
+export interface LlmHistoryEntry {
+  featureId: string;
+  model: string;
+  messages: Array<{ role: string; content: string }>;
+  response: string;
+  inputTokens: number;
+  outputTokens: number;
+  durationMs: number;
+  timestamp: number;
+  error?: string;
+  retryCount: number;
+}
+
+export interface PerformanceMetric {
+  operation: string;
+  durationMs: number;
+  metadata?: Record<string, unknown>;
+  timestamp: number;
+}
+
+export interface DebugState {
+  features: Record<string, { enabled: boolean; gated: boolean }>;
+  llmConfigured: boolean;
+  filterMode: 'whitelist' | 'blacklist';
+  domainCount: number;
+  subscriptionTier: string;
+}
+
 // ── Protocol Map ─────────────────────────────────────────────────────
 
 export interface ProtocolMap {
@@ -84,6 +113,8 @@ export interface ProtocolMap {
   isDomainWhitelisted(data: { domain: string }): boolean;
   toggleDomain(data: { domain: string }): boolean;
   getWhitelistedDomains(): string[];
+  getFilterMode(): 'whitelist' | 'blacklist';
+  setFilterMode(data: { mode: 'whitelist' | 'blacklist' }): void;
   muteDomain(data: { domain: string; durationMs: number }): void;
   isDomainMuted(data: { domain: string }): boolean;
 
@@ -94,6 +125,18 @@ export interface ProtocolMap {
   // Features
   getFeatureToggles(): FeatureToggles;
   toggleFeature(data: { featureId: FeatureId; enabled: boolean }): void;
+
+  getSubscriptionStatus(): SubscriptionStatus;
+  activateTrial(data: { fingerprint: string }): {
+    licenseToken: string;
+    status: SubscriptionStatus;
+  };
+  refreshLicense(): SubscriptionStatus;
+  getCheckoutUrl(data: {
+    plan: 'monthly' | 'annual';
+    email: string;
+  }): { checkoutUrl: string };
+  getBillingPortalUrl(): { portalUrl: string };
 
   // Recommendations
   getRecommendations(data: BrowsingContext): RecommendedPage[];
@@ -110,6 +153,25 @@ export interface ProtocolMap {
 
   // Tab management
   openBackgroundTab(data: { url: string }): void;
+  openSettings(): void;
+
+  // Debug panel
+  getDebugState(): DebugState;
+  getLlmHistory(data: { limit?: number }): LlmHistoryEntry[];
+  getPerformanceMetrics(data: { limit?: number }): PerformanceMetric[];
+  getDebugLogs(): Array<{ level: string; component: string; message: string; data?: unknown; timestamp: number }>;
+  openDebugPanel(): void;
+
+  // Sync
+  getSyncStatus(): { state: string; lastSyncAt: number | null; lastError: string | null; pendingChanges: number };
+  triggerSync(): void;
+  getSyncMetadata(): { lastSyncTimestamp: number; lastPullTimestamp: number; lastSyncStatus: string; lastSyncError: string | null; pendingChanges: number };
+
+  // Data portability
+  exportData(): string;
+  importData(data: { json: string; stores: string[] }): { imported: number; skipped: number; failed: number };
+  deleteAllData(data: { includeCloud: boolean }): { deleted: boolean };
+  getStorageStats(): { counts: Record<string, number>; usageMB: number; quotaMB: number; quotaPercent: number; lastCleanupAt: number };
 }
 
 // ── Messaging Instance ───────────────────────────────────────────────

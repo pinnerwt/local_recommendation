@@ -77,6 +77,5 @@ Instead of navigating menus, you simply "DM" your browser to handle multi-step d
 ### 9. UI/UX
 Every domain are blacklist by default, only whitelisted once it is enabled.
 When a tab is opened by the extension, use breathing light effect around the tab. Color is configurable.
-One click the extension icon for able/disable the extension on certain domain.
-Able to mute for an hour.
+One click the extension icon, a sidebar appears with the ability of able/disable the extension on certain domain, able to mute for an hour and a chat.
 User can ask UI to generate a script to run for a domain. This will reduce significantly the token usage.

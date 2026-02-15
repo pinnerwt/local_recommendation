@@ -1,4 +1,4 @@
-import { registerMessageHandlers } from './handlers.ts';
+import { registerMessageHandlers, registerStreamHandler, createStreamHandlerDeps } from './handlers.ts';
 import { registerIconToggle } from './icon-toggle.ts';
 import { JobScheduler } from '../../infra/jobs/scheduler.ts';
 import { OffscreenManager } from '../../infra/offscreen/offscreen-manager.ts';
@@ -10,7 +10,18 @@ import {
   getRecentHistory,
   getTrendingContent,
   isDomainMuted,
+  getSubscriptionStatus,
+  setTemporalPatterns,
 } from '../../infra/storage/state-store.ts';
+import { sendMessage } from '../../infra/messaging/rpc.ts';
+import { shouldRefreshLicense } from '../../infra/subscription/license.ts';
+import { createLogger } from '../../infra/logging/logger.ts';
+import { openDatabase } from '../../infra/memory/db.ts';
+import { migrateFromChromeStorage } from '../../infra/memory/migration.ts';
+import { runCleanup } from '../../infra/memory/lifecycle.ts';
+import { executeSyncCycle } from './sync-runner.ts';
+
+const log = createLogger('bg:alarms');
 
 export async function applyBreathingLightToTabs(tabUrl: string): Promise<void> {
   try {
@@ -20,7 +31,9 @@ export async function applyBreathingLightToTabs(tabUrl: string): Promise<void> {
         await chrome.tabs.sendMessage(tab.id, { type: 'enableBreathingLight' });
       }
     }
-  } catch {}
+  } catch (e) {
+    log.error('failed to apply breathing light', e);
+  }
 }
 
 type OffscreenReason = chrome.offscreen.CreateParameters['reasons'][number];
@@ -57,6 +70,94 @@ async function hasOffscreenDocument(url: string): Promise<boolean> {
 }
 
 export default defineBackground(() => {
+  log.info('side panel behavior configured');
+  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+
+  void (async () => {
+    try {
+      await openDatabase();
+      await migrateFromChromeStorage();
+      log.info('IndexedDB initialized and migration checked');
+    } catch (e) {
+      log.error('IndexedDB initialization failed', e);
+      try {
+        const { memoryBackend } = await import('../../infra/storage/settings.ts');
+        await memoryBackend.setValue('chrome-storage');
+      } catch {}
+    }
+  })();
+
+  chrome.runtime.onInstalled.addListener(() => {
+    chrome.alarms.create('license-refresh', { periodInMinutes: 720 });
+    chrome.alarms.create('job:memory-cleanup', { periodInMinutes: 360 });
+    chrome.alarms.create('job:memory-sync', { periodInMinutes: 30 });
+  });
+
+  chrome.alarms.onAlarm.addListener(async (alarm) => {
+    log.info('alarm fired', { name: alarm.name });
+    try {
+      if (alarm.name === 'license-refresh') {
+        await sendMessage('refreshLicense');
+      } else if (alarm.name === 'job:memory-cleanup') {
+        let offscreenActive = false;
+        try {
+          const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT' as chrome.runtime.ContextType] });
+          offscreenActive = contexts.length > 0;
+        } catch { offscreenActive = false; }
+        if (offscreenActive) {
+          log.info('cleanup deferred: recommendation pipeline active');
+        } else {
+          await runCleanup();
+          log.info('memory cleanup completed');
+        }
+      } else if (alarm.name === 'job:memory-sync') {
+        const status = await getSubscriptionStatus();
+        if (status.tier === 'free') {
+          log.info('sync skipped: free tier');
+        } else {
+          await executeSyncCycle(log);
+        }
+      }
+    } catch (e) {
+      log.error('alarm handler failed', e);
+    }
+  });
+
+  chrome.runtime.onStartup.addListener(async () => {
+    log.info('startup: checking license refresh');
+    try {
+      const status = await getSubscriptionStatus();
+      if (shouldRefreshLicense(status)) {
+        await sendMessage('refreshLicense');
+      }
+    } catch (e) {
+      log.error('startup license check failed', e);
+    }
+  });
+
+  self.addEventListener('online', async () => {
+    log.info('connectivity restored, triggering sync');
+    try {
+      const status = await getSubscriptionStatus();
+      if (status.tier !== 'free') {
+        await executeSyncCycle(log);
+      }
+    } catch (e) {
+      log.error('online sync trigger failed', e);
+    }
+  });
+
+  chrome.tabs.onUpdated.addListener(async (_tabId, changeInfo) => {
+    if (changeInfo.url && changeInfo.url.includes('/success')) {
+      log.info('checkout success URL detected, refreshing license');
+      try {
+        await sendMessage('refreshLicense');
+      } catch (e) {
+        log.error('checkout detection failed', e);
+      }
+    }
+  });
+
   const offscreenManager = new OffscreenManager({
     createDocument: async (options) => {
       await chrome.offscreen.createDocument({
@@ -98,7 +199,7 @@ export default defineBackground(() => {
     sendNotification: async (title, message) => {
       await chrome.notifications.create({
         type: 'basic',
-        iconUrl: '/icon/48.png',
+        iconUrl: '/icons/active-48.png',
         title,
         message,
       });
@@ -119,6 +220,17 @@ export default defineBackground(() => {
     }));
     const patterns = detector.detect(events);
 
+    if (patterns.length > 0) {
+      const now = Date.now();
+      await setTemporalPatterns(patterns.map((p) => ({
+        timeSlot: p.timeSlot,
+        days: p.days,
+        topics: p.topics,
+        confidence: p.confidence,
+        detectedAt: now,
+      })));
+    }
+
     for (const pattern of patterns) {
       const firstDomain = history.find((entry) =>
         entry.topics.some((topic) => pattern.topics.includes(topic)))?.domain;
@@ -131,5 +243,6 @@ export default defineBackground(() => {
   });
 
   registerMessageHandlers();
+  registerStreamHandler(createStreamHandlerDeps());
   registerIconToggle();
 });

@@ -5,8 +5,16 @@ import {
   formatTimestamp,
   getMessageStyle,
   getStatusBadgeStyle,
+  getDomainStripView,
+  setupTabListeners,
+  QUICK_ACTIONS,
+  INITIAL_DOMAIN_STATE,
+  loadDomainState,
   type ChatController,
   type UIMessage,
+  type DomainState,
+  type DomainStateDeps,
+  type TabListenerDeps,
 } from './chat-controller.ts';
 
 describe('formatTimestamp', () => {
@@ -57,6 +65,241 @@ describe('getStatusBadgeStyle', () => {
 
   it('failed has red background', () => {
     expect(getStatusBadgeStyle('failed').backgroundColor).toBe('#ef4444');
+  });
+});
+
+describe('QUICK_ACTIONS', () => {
+  it('has exactly 4 default actions', () => {
+    expect(QUICK_ACTIONS).toHaveLength(4);
+  });
+
+  it('each action has label and prompt', () => {
+    for (const action of QUICK_ACTIONS) {
+      expect(typeof action.label).toBe('string');
+      expect(action.label.length).toBeGreaterThan(0);
+      expect(typeof action.prompt).toBe('string');
+      expect(action.prompt.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('includes summarize, extract, links, translate', () => {
+    const labels = QUICK_ACTIONS.map((a) => a.label);
+    expect(labels).toContain('Summarize this page');
+    expect(labels).toContain('Extract key points');
+    expect(labels).toContain('Find all links');
+    expect(labels).toContain('Translate this page');
+  });
+});
+
+describe('loadDomainState', () => {
+  function createDeps(overrides: Partial<DomainStateDeps> = {}): DomainStateDeps {
+    return {
+      queryActiveTab: mock(async () => [{ url: 'https://example.com/page' }]),
+      isDomainWhitelisted: mock(async () => false),
+      isDomainMuted: mock(async () => false),
+      ...overrides,
+    };
+  }
+
+  it('returns domain name from active tab', async () => {
+    const state = await loadDomainState(createDeps());
+    expect(state.domain).toBe('example.com');
+    expect(state.reason).toBeNull();
+    expect(state.loading).toBe(false);
+  });
+
+  it('returns whitelisted true when domain is whitelisted', async () => {
+    const deps = createDeps({ isDomainWhitelisted: mock(async () => true) });
+    const state = await loadDomainState(deps);
+    expect(state.whitelisted).toBe(true);
+  });
+
+  it('returns muted true when domain is muted', async () => {
+    const deps = createDeps({ isDomainMuted: mock(async () => true) });
+    const state = await loadDomainState(deps);
+    expect(state.muted).toBe(true);
+  });
+
+  it('returns null domain for non-http tabs', async () => {
+    const deps = createDeps({
+      queryActiveTab: mock(async () => [{ url: 'chrome://settings' }]),
+    });
+    const state = await loadDomainState(deps);
+    expect(state.domain).toBeNull();
+    expect(state.reason).toBe('unsupported-page');
+  });
+
+  it('returns null domain when no active tab', async () => {
+    const deps = createDeps({
+      queryActiveTab: mock(async () => []),
+    });
+    const state = await loadDomainState(deps);
+    expect(state.domain).toBeNull();
+    expect(state.reason).toBe('no-tab');
+  });
+
+  it('returns null domain when tab has no URL', async () => {
+    const deps = createDeps({
+      queryActiveTab: mock(async () => [{}]),
+    });
+    const state = await loadDomainState(deps);
+    expect(state.domain).toBeNull();
+    expect(state.reason).toBe('no-tab');
+  });
+
+  it('initial state has loading true', () => {
+    expect(INITIAL_DOMAIN_STATE.loading).toBe(true);
+    expect(INITIAL_DOMAIN_STATE.domain).toBeNull();
+    expect(INITIAL_DOMAIN_STATE.whitelisted).toBe(false);
+    expect(INITIAL_DOMAIN_STATE.muted).toBe(false);
+    expect(INITIAL_DOMAIN_STATE.reason).toBeNull();
+  });
+
+  it('returns reason null on successful resolution', async () => {
+    const state = await loadDomainState(createDeps());
+    expect(state.reason).toBeNull();
+    expect(state.domain).toBe('example.com');
+  });
+
+  it('returns reason unsupported-page for non-http protocol', async () => {
+    const deps = createDeps({
+      queryActiveTab: mock(async () => [{ url: 'chrome://settings' }]),
+    });
+    const state = await loadDomainState(deps);
+    expect(state.reason).toBe('unsupported-page');
+    expect(state.domain).toBeNull();
+  });
+
+  it('returns reason unsupported-page for file protocol', async () => {
+    const deps = createDeps({
+      queryActiveTab: mock(async () => [{ url: 'file:///tmp/test.html' }]),
+    });
+    const state = await loadDomainState(deps);
+    expect(state.reason).toBe('unsupported-page');
+    expect(state.domain).toBeNull();
+  });
+
+  it('returns reason no-tab when tab array is empty', async () => {
+    const deps = createDeps({
+      queryActiveTab: mock(async () => []),
+    });
+    const state = await loadDomainState(deps);
+    expect(state.reason).toBe('no-tab');
+    expect(state.domain).toBeNull();
+  });
+
+  it('returns reason no-tab when tab has no URL', async () => {
+    const deps = createDeps({
+      queryActiveTab: mock(async () => [{}]),
+    });
+    const state = await loadDomainState(deps);
+    expect(state.reason).toBe('no-tab');
+    expect(state.domain).toBeNull();
+  });
+
+  it('returns reason error when isDomainWhitelisted rejects', async () => {
+    const deps = createDeps({
+      isDomainWhitelisted: mock(async () => { throw new Error('msg failed'); }),
+    });
+    const state = await loadDomainState(deps);
+    expect(state.reason).toBe('error');
+    expect(state.domain).toBeNull();
+  });
+
+  it('returns reason error when isDomainMuted rejects', async () => {
+    const deps = createDeps({
+      isDomainMuted: mock(async () => { throw new Error('msg failed'); }),
+    });
+    const state = await loadDomainState(deps);
+    expect(state.reason).toBe('error');
+    expect(state.domain).toBeNull();
+  });
+});
+
+describe('getDomainStripView', () => {
+  it('returns loading when state is loading', () => {
+    const state: DomainState = { domain: null, reason: null, whitelisted: false, muted: false, loading: true };
+    expect(getDomainStripView(state)).toEqual({ kind: 'loading' });
+  });
+
+  it('returns resolved with domain data when domain is present', () => {
+    const state: DomainState = { domain: 'example.com', reason: null, whitelisted: true, muted: false, loading: false };
+    expect(getDomainStripView(state)).toEqual({ kind: 'resolved', domain: 'example.com', whitelisted: true, muted: false });
+  });
+
+  it('returns unsupported when reason is unsupported-page', () => {
+    const state: DomainState = { domain: null, reason: 'unsupported-page', whitelisted: false, muted: false, loading: false };
+    expect(getDomainStripView(state)).toEqual({ kind: 'unsupported' });
+  });
+
+  it('returns no-tab when reason is no-tab', () => {
+    const state: DomainState = { domain: null, reason: 'no-tab', whitelisted: false, muted: false, loading: false };
+    expect(getDomainStripView(state)).toEqual({ kind: 'no-tab' });
+  });
+
+  it('returns error when reason is error', () => {
+    const state: DomainState = { domain: null, reason: 'error', whitelisted: false, muted: false, loading: false };
+    expect(getDomainStripView(state)).toEqual({ kind: 'error' });
+  });
+
+  it('returns no-tab as fallback when reason is null and domain is null', () => {
+    const state: DomainState = { domain: null, reason: null, whitelisted: false, muted: false, loading: false };
+    expect(getDomainStripView(state)).toEqual({ kind: 'no-tab' });
+  });
+});
+
+describe('setupTabListeners', () => {
+  function createMockEvent() {
+    const handlers: Array<(...args: unknown[]) => void> = [];
+    return {
+      addListener: (fn: (...args: unknown[]) => void) => { handlers.push(fn); },
+      removeListener: (fn: (...args: unknown[]) => void) => {
+        const idx = handlers.indexOf(fn);
+        if (idx >= 0) handlers.splice(idx, 1);
+      },
+      _fire: (...args: unknown[]) => handlers.forEach((h) => h(...args)),
+    };
+  }
+
+  it('calls refresh when tab is activated', () => {
+    const onActivated = createMockEvent();
+    const onUpdated = createMockEvent();
+    const refresh = mock(() => {});
+    const cleanup = setupTabListeners({ onActivated, onUpdated, refresh });
+    onActivated._fire({ tabId: 1 });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    cleanup();
+  });
+
+  it('calls refresh when tab URL changes', () => {
+    const onActivated = createMockEvent();
+    const onUpdated = createMockEvent();
+    const refresh = mock(() => {});
+    const cleanup = setupTabListeners({ onActivated, onUpdated, refresh });
+    onUpdated._fire(1, { url: 'https://new.com' }, {});
+    expect(refresh).toHaveBeenCalledTimes(1);
+    cleanup();
+  });
+
+  it('does not call refresh when tab updates without URL change', () => {
+    const onActivated = createMockEvent();
+    const onUpdated = createMockEvent();
+    const refresh = mock(() => {});
+    const cleanup = setupTabListeners({ onActivated, onUpdated, refresh });
+    onUpdated._fire(1, { status: 'loading' }, {});
+    expect(refresh).not.toHaveBeenCalled();
+    cleanup();
+  });
+
+  it('removes listeners on cleanup', () => {
+    const onActivated = createMockEvent();
+    const onUpdated = createMockEvent();
+    const refresh = mock(() => {});
+    const cleanup = setupTabListeners({ onActivated, onUpdated, refresh });
+    cleanup();
+    onActivated._fire({ tabId: 2 });
+    onUpdated._fire(2, { url: 'https://other.com' }, {});
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
 
@@ -256,5 +499,49 @@ describe('ChatController', () => {
     controller.sendMessage('test');
     controller.cancelExecution();
     expect(controller.getState().isStreaming).toBe(false);
+  });
+
+  describe('think tag stripping', () => {
+    it('streaming chunks with <think> tags produce clean display content', () => {
+      controller.sendMessage('test');
+
+      const chunkHandler = mockStream.onChunk.mock.calls[0]![0] as (chunk: string) => void;
+      chunkHandler('<think>reasoning');
+      chunkHandler('</think>The answer');
+      chunkHandler(' is 42');
+
+      const state = controller.getState();
+      const assistantMsg = state.messages.find((m: UIMessage) => m.role === 'assistant');
+      expect(assistantMsg?.content).toBe('The answer is 42');
+    });
+
+    it('unclosed think tag during streaming is hidden', () => {
+      controller.sendMessage('test');
+
+      const chunkHandler = mockStream.onChunk.mock.calls[0]![0] as (chunk: string) => void;
+      chunkHandler('<think>still thinking...');
+
+      let state = controller.getState();
+      let assistantMsg = state.messages.find((m: UIMessage) => m.role === 'assistant');
+      expect(assistantMsg?.content).toBe('');
+
+      chunkHandler('</think>Final answer');
+
+      state = controller.getState();
+      assistantMsg = state.messages.find((m: UIMessage) => m.role === 'assistant');
+      expect(assistantMsg?.content).toBe('Final answer');
+    });
+
+    it('normal content without think tags is unaffected', () => {
+      controller.sendMessage('test');
+
+      const chunkHandler = mockStream.onChunk.mock.calls[0]![0] as (chunk: string) => void;
+      chunkHandler('Hello');
+      chunkHandler(' world');
+
+      const state = controller.getState();
+      const assistantMsg = state.messages.find((m: UIMessage) => m.role === 'assistant');
+      expect(assistantMsg?.content).toBe('Hello world');
+    });
   });
 });

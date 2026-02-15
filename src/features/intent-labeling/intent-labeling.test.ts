@@ -164,6 +164,11 @@ describe('intent labeling prompt context', () => {
   let intentLabelingModule: (typeof import('./index.ts'))['default'];
 
   beforeEach(async () => {
+    if (typeof globalThis.document === 'undefined') {
+      const { document: doc, window: win } = parseHTML('<!DOCTYPE html><html><body></body></html>');
+      globalThis.document = doc as unknown as Document;
+      globalThis.window = win as unknown as Window & typeof globalThis;
+    }
     if (!intentLabelingModule) {
       ({ default: intentLabelingModule } = await import('./index.ts'));
     }
@@ -191,5 +196,42 @@ describe('intent labeling prompt context', () => {
     const systemPrompt = call?.messages?.find((message) => message.role === 'system')?.content ?? '';
     expect(systemPrompt).toContain('astronomy');
     expect(systemPrompt).toContain('telescope');
+  });
+
+  it('parses markdown-fenced JSON scores from LLM and updates badges', async () => {
+    const scores = Array.from({ length: 11 }, (_, i) => ({
+      url: `https://example.com/${i + 1}`,
+      score: i < 4 ? 0.85 : 0.45,
+      reason: 'Scored',
+    }));
+
+    sendMessageMock.mockResolvedValue(
+      '```json\n' + JSON.stringify(scores) + '\n```',
+    );
+
+    const { document, window } = parseHTML(`<!DOCTYPE html><html><body>
+      <main>
+        <p>astronomy telescope galaxy astronomy telescope stargazing</p>
+        ${Array.from({ length: 11 }, (_, i) => `<a href="https://example.com/${i + 1}">link ${i + 1}</a>`).join('')}
+      </main>
+    </body></html>`);
+    globalThis.document = document as unknown as Document;
+    globalThis.window = window as unknown as Window & typeof globalThis;
+
+    intentLabelingModule.mount(document.body as unknown as HTMLElement);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const badges = document.querySelectorAll('[data-intent-badge]');
+    expect(badges.length).toBe(11);
+
+    const greenBadges = [...badges].filter(
+      (b) => (b as unknown as HTMLElement).style.background === '#22c55e',
+    );
+    const yellowBadges = [...badges].filter(
+      (b) => (b as unknown as HTMLElement).style.background === '#eab308',
+    );
+
+    expect(greenBadges.length).toBe(4);
+    expect(yellowBadges.length).toBe(7);
   });
 });

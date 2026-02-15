@@ -1,8 +1,12 @@
+import { createLogger } from '../../infra/logging/logger.ts';
+
 export interface SearchQuery {
   engine: 'google' | 'bing' | 'duckduckgo';
   query: string;
   url: string;
 }
+
+const log = createLogger('feature:web-summaries');
 
 function isGoogleSearch(hostname: string, pathname: string): boolean {
   return /(^|\.)google\./.test(hostname) && pathname === '/search';
@@ -22,7 +26,8 @@ export function detectSearchQuery(url: string): SearchQuery | null {
   let parsed: URL;
   try {
     parsed = new URL(url);
-  } catch {
+  } catch (e) {
+    log.error('query detection failed', e);
     return null;
   }
 

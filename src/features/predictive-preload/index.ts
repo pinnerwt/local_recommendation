@@ -1,6 +1,8 @@
 import type { FeatureModule } from '../../infra/ui/feature-registry.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
 import type { UserSignal } from '../../infra/messaging/contracts.ts';
+import { createLogger } from '../../infra/logging/logger.ts';
+import { extractJsonFromLlm } from '../../infra/llm/extract-json.ts';
 import {
   Predictor,
   type PredictionContext,
@@ -15,6 +17,7 @@ import {
 } from './up-next-bubble.ts';
 
 const BUBBLE_ATTR = 'data-predictive-preload-bubble';
+const log = createLogger('feature:predictive-preload');
 
 let bubbleElement: HTMLDivElement | null = null;
 let controller: UpNextBubbleController | null = null;
@@ -25,7 +28,8 @@ const summaryCache = new Map<string, PreSummary>();
 function toDomain(url: string): string {
   try {
     return new URL(url).hostname;
-  } catch {
+  } catch (e) {
+    log.error('failed to parse domain URL', e);
     return '';
   }
 }
@@ -173,7 +177,9 @@ async function initialize(): Promise<void> {
 
     controller.show(topPrediction, topSummary.summary);
     renderBubble(bubbleElement);
-  } catch {}
+  } catch (e) {
+    log.error('initialize failed', e);
+  }
 }
 
 const predictivePreloadModule: FeatureModule = {
@@ -226,7 +232,7 @@ const predictivePreloadModule: FeatureModule = {
         });
 
         try {
-          const parsed = JSON.parse(response) as unknown;
+          const parsed = JSON.parse(extractJsonFromLlm(response)) as unknown;
           if (!Array.isArray(parsed)) {
             return [];
           }
@@ -245,7 +251,8 @@ const predictivePreloadModule: FeatureModule = {
             }
             return [];
           });
-        } catch {
+        } catch (e) {
+          log.error('failed to parse LLM prediction response', e);
           return [];
         }
       },

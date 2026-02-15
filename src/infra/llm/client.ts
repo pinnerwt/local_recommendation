@@ -53,7 +53,7 @@ export class OpenAiCompatibleClient {
     private readonly config: LlmConfig,
     options: OpenAiClientOptions = {},
   ) {
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.fetchImpl = options.fetchImpl ?? ((...args) => fetch(...args));
     this.flushIntervalMs = options.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS;
   }
 

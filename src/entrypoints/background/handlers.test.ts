@@ -4,12 +4,20 @@ import type {
   BrowsingContext,
   CompletionRequest,
   ExtractionPlan,
+  LlmConfig,
   ProtocolMap,
   TokenUsage,
   UserSignal,
 } from '../../infra/messaging/contracts.ts';
-import type { StreamSession } from '../../infra/llm/client.ts';
-import { registerMessageHandlers, type BackgroundHandlerDeps } from './handlers.ts';
+import type { StreamSession, StreamCallbacks } from '../../infra/llm/client.ts';
+import {
+  registerMessageHandlers,
+  registerStreamHandler,
+  type BackgroundHandlerDeps,
+  type StreamHandlerDeps,
+  type StreamableClient,
+} from './handlers.ts';
+import type { StreamPortHandler } from '../../infra/messaging/rpc.ts';
 
 type RegisteredHandler<K extends keyof ProtocolMap> = (
   payload: { data: Parameters<ProtocolMap[K]>[0] },
@@ -236,6 +244,46 @@ describe('background message handlers', () => {
     expect(tabsCreateMock).not.toHaveBeenCalled();
   });
 
+  it('openSettings creates background tab with settings URL when no tab exists', async () => {
+    const handler = handlers.openSettings;
+    expect(handler).toBeDefined();
+
+    const tabsQueryMock = mock(async () => []);
+    const tabsCreateMock = mock(async () => ({ id: 42 }));
+    (chrome.tabs as Record<string, unknown>).query = tabsQueryMock;
+    (chrome.tabs as Record<string, unknown>).create = tabsCreateMock;
+
+    await handler!({ data: undefined as never });
+
+    expect(tabsQueryMock).toHaveBeenCalledWith({
+      url: 'chrome-extension://test-id/settings.html',
+    });
+    expect(tabsCreateMock).toHaveBeenCalledWith({
+      url: 'chrome-extension://test-id/settings.html',
+      active: false,
+    });
+  });
+
+  it('openSettings activates existing tab instead of creating new one', async () => {
+    const handler = handlers.openSettings;
+    expect(handler).toBeDefined();
+
+    const tabsQueryMock = mock(async () => [{ id: 7 }]);
+    const tabsCreateMock = mock(async () => ({ id: 99 }));
+    const tabsUpdateMock = mock(async () => ({}));
+    (chrome.tabs as Record<string, unknown>).query = tabsQueryMock;
+    (chrome.tabs as Record<string, unknown>).create = tabsCreateMock;
+    (chrome.tabs as Record<string, unknown>).update = tabsUpdateMock;
+
+    await handler!({ data: undefined as never });
+
+    expect(tabsQueryMock).toHaveBeenCalledWith({
+      url: 'chrome-extension://test-id/settings.html',
+    });
+    expect(tabsUpdateMock).toHaveBeenCalledWith(7, { active: true });
+    expect(tabsCreateMock).not.toHaveBeenCalled();
+  });
+
   it('getTokenUsage filters records for selected period', async () => {
     const handler = handlers.getTokenUsage;
     expect(handler).toBeDefined();
@@ -244,5 +292,502 @@ describe('background message handlers', () => {
 
     expect(result).toHaveLength(1);
     expect(result[0]?.featureId).toBe('web-summaries');
+  });
+
+  it('getDebugState returns aggregated feature states and config', async () => {
+    const handler = handlers.getDebugState;
+    expect(handler).toBeDefined();
+
+    const result = await handler!({ data: undefined as never });
+
+    expect(result).toHaveProperty('features');
+    expect(result).toHaveProperty('llmConfigured');
+    expect(result).toHaveProperty('filterMode');
+    expect(result).toHaveProperty('domainCount');
+    expect(result).toHaveProperty('subscriptionTier');
+    expect(typeof result.llmConfigured).toBe('boolean');
+    expect(typeof result.domainCount).toBe('number');
+    expect(typeof result.subscriptionTier).toBe('string');
+  });
+
+  it('getLlmHistory returns array and supports empty state', async () => {
+    const handler = handlers.getLlmHistory;
+    expect(handler).toBeDefined();
+
+    const result = await handler!({ data: {} });
+
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it('getLlmHistory respects limit parameter', async () => {
+    const handler = handlers.getLlmHistory;
+    expect(handler).toBeDefined();
+
+    const result = await handler!({ data: { limit: 5 } });
+
+    expect(Array.isArray(result)).toBe(true);
+    expect(result.length).toBeLessThanOrEqual(5);
+  });
+
+  it('getPerformanceMetrics returns array and supports empty state', async () => {
+    const handler = handlers.getPerformanceMetrics;
+    expect(handler).toBeDefined();
+
+    const result = await handler!({ data: {} });
+
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it('getPerformanceMetrics respects limit parameter', async () => {
+    const handler = handlers.getPerformanceMetrics;
+    expect(handler).toBeDefined();
+
+    const result = await handler!({ data: { limit: 10 } });
+
+    expect(Array.isArray(result)).toBe(true);
+    expect(result.length).toBeLessThanOrEqual(10);
+  });
+
+  it('getDebugLogs returns array of log entries', async () => {
+    const handler = handlers.getDebugLogs;
+    expect(handler).toBeDefined();
+
+    const result = await handler!({ data: undefined as never });
+
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it('openDebugPanel creates background tab with debug panel URL', async () => {
+    const handler = handlers.openDebugPanel;
+    expect(handler).toBeDefined();
+
+    const tabsQueryMock = mock(async () => []);
+    const tabsCreateMock = mock(async () => ({ id: 42 }));
+    (chrome.tabs as Record<string, unknown>).query = tabsQueryMock;
+    (chrome.tabs as Record<string, unknown>).create = tabsCreateMock;
+
+    await handler!({ data: undefined as never });
+
+    expect(tabsQueryMock).toHaveBeenCalledWith({
+      url: 'chrome-extension://test-id/debug-panel.html',
+    });
+    expect(tabsCreateMock).toHaveBeenCalledWith({
+      url: 'chrome-extension://test-id/debug-panel.html',
+      active: false,
+    });
+  });
+
+  it('openDebugPanel activates existing tab if already open', async () => {
+    const handler = handlers.openDebugPanel;
+    expect(handler).toBeDefined();
+
+    const tabsQueryMock = mock(async () => [{ id: 10 }]);
+    const tabsCreateMock = mock(async () => ({ id: 99 }));
+    const tabsUpdateMock = mock(async () => ({}));
+    (chrome.tabs as Record<string, unknown>).query = tabsQueryMock;
+    (chrome.tabs as Record<string, unknown>).create = tabsCreateMock;
+    (chrome.tabs as Record<string, unknown>).update = tabsUpdateMock;
+
+    await handler!({ data: undefined as never });
+
+    expect(tabsUpdateMock).toHaveBeenCalledWith(10, { active: true });
+    expect(tabsCreateMock).not.toHaveBeenCalled();
+  });
+
+  it('requestCompletion records LlmHistoryEntry to session storage', async () => {
+    const handler = handlers.requestCompletion;
+    expect(handler).toBeDefined();
+
+    const payload: CompletionRequest = {
+      featureId: 'web-summaries',
+      stream: false,
+      messages: [{ role: 'user', content: 'Summarize this page' }],
+    };
+
+    await handler!({ data: payload });
+    // Allow fire-and-forget appendLlmHistoryEntry to flush
+    await new Promise((r) => setTimeout(r, 50));
+
+    const historyHandler = handlers.getLlmHistory;
+    const history = await historyHandler!({ data: {} });
+
+    expect(history.length).toBeGreaterThanOrEqual(1);
+    const entry = history[0]!;
+    expect(entry.featureId).toBe('web-summaries');
+    expect(entry.model).toBe('gpt-test');
+    expect(typeof entry.durationMs).toBe('number');
+    expect(entry.retryCount).toBe(0);
+    expect(entry.error).toBeUndefined();
+  });
+
+  it('getRecommendations wraps with measureAsync (returns result unchanged)', async () => {
+    const handler = handlers.getRecommendations;
+    expect(handler).toBeDefined();
+
+    const context: BrowsingContext = {
+      url: 'https://focus.dev',
+      domain: 'focus.dev',
+      title: 'Focus',
+      topics: ['focus'],
+    };
+
+    const result = await handler!({ data: context });
+
+    expect(result).toHaveLength(1);
+    expect(result[0]!.title).toBe('Deep Work');
+  });
+});
+
+describe('stream handler', () => {
+  const validConfig: LlmConfig = {
+    url: 'https://api.example.com/v1',
+    apiKey: 'sk-test',
+    model: 'gpt-test',
+  };
+
+  const invalidConfig: LlmConfig = { url: '', apiKey: '', model: '' };
+
+  function createMockPort() {
+    const disconnectHandlers: Array<() => void> = [];
+    return {
+      postMessage: mock((_msg: unknown) => {}),
+      onDisconnect: {
+        addListener: (fn: () => void) => { disconnectHandlers.push(fn); },
+        _fire: () => disconnectHandlers.forEach((fn) => fn()),
+      },
+    };
+  }
+
+  function createStreamDeps(overrides: Partial<StreamHandlerDeps> = {}): {
+    deps: StreamHandlerDeps;
+    getHandler: () => StreamPortHandler;
+  } {
+    let capturedHandler: StreamPortHandler | null = null;
+
+    const deps: StreamHandlerDeps = {
+      getLlmConfig: mock(async () => validConfig),
+      handleStreamPorts: (_portName: string, handler: StreamPortHandler) => {
+        capturedHandler = handler;
+      },
+      ...overrides,
+    };
+
+    return {
+      deps,
+      getHandler: () => {
+        if (!capturedHandler) throw new Error('handler not registered');
+        return capturedHandler;
+      },
+    };
+  }
+
+  it('forwards chunks and done from LLM to port', async () => {
+    let capturedCallbacks: StreamCallbacks = {};
+    const cancelMock = mock(() => {});
+    const sessionDone = new Promise<void>(() => {});
+
+    const mockClient: StreamableClient = {
+      streamCompletion: (_req: CompletionRequest, cbs: StreamCallbacks = {}) => {
+        capturedCallbacks = cbs;
+        return { cancel: cancelMock, done: sessionDone };
+      },
+    };
+
+    const { deps, getHandler } = createStreamDeps({
+      createClient: () => mockClient,
+    });
+
+    registerStreamHandler(deps);
+    const handler = getHandler();
+    const port = createMockPort();
+
+    handler(port as never, { messages: [{ role: 'user', content: 'Summarize' }], featureId: 'browser-agent' });
+    await new Promise((r) => setTimeout(r, 10));
+
+    capturedCallbacks.onChunk?.('Hello');
+    capturedCallbacks.onChunk?.(' world');
+    capturedCallbacks.onDone?.('Hello world');
+
+    expect(port.postMessage).toHaveBeenCalledWith({ type: 'chunk', data: 'Hello' });
+    expect(port.postMessage).toHaveBeenCalledWith({ type: 'chunk', data: ' world' });
+    expect(port.postMessage).toHaveBeenCalledWith({ type: 'done' });
+  });
+
+  it('sends error when LLM config is invalid', async () => {
+    const streamCompletionMock = mock(() => ({ cancel: () => {}, done: Promise.resolve() }));
+
+    const mockClient: StreamableClient = {
+      streamCompletion: streamCompletionMock,
+    };
+
+    const { deps, getHandler } = createStreamDeps({
+      getLlmConfig: mock(async () => invalidConfig),
+      createClient: () => mockClient,
+    });
+
+    registerStreamHandler(deps);
+    const handler = getHandler();
+    const port = createMockPort();
+
+    handler(port as never, { messages: [{ role: 'user', content: 'Hello' }], featureId: 'browser-agent' });
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(port.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error', data: expect.stringContaining('not configured') }),
+    );
+    expect(port.postMessage).toHaveBeenCalledWith({ type: 'done' });
+    expect(streamCompletionMock).not.toHaveBeenCalled();
+  });
+
+  it('sends error when LLM onError fires', async () => {
+    let capturedCallbacks: StreamCallbacks = {};
+
+    const mockClient: StreamableClient = {
+      streamCompletion: (_req: CompletionRequest, cbs: StreamCallbacks = {}) => {
+        capturedCallbacks = cbs;
+        return { cancel: () => {}, done: new Promise<void>(() => {}) };
+      },
+    };
+
+    const { deps, getHandler } = createStreamDeps({
+      createClient: () => mockClient,
+    });
+
+    registerStreamHandler(deps);
+    const handler = getHandler();
+    const port = createMockPort();
+
+    handler(port as never, { messages: [{ role: 'user', content: 'fail' }], featureId: 'browser-agent' });
+    await new Promise((r) => setTimeout(r, 10));
+
+    capturedCallbacks.onError?.(new Error('API rate limited'), '');
+
+    expect(port.postMessage).toHaveBeenCalledWith({ type: 'error', data: 'API rate limited' });
+  });
+
+  it('cancels session on port disconnect', async () => {
+    const cancelMock = mock(() => {});
+
+    const mockClient: StreamableClient = {
+      streamCompletion: () => ({
+        cancel: cancelMock,
+        done: new Promise<void>(() => {}),
+      }),
+    };
+
+    const { deps, getHandler } = createStreamDeps({
+      createClient: () => mockClient,
+    });
+
+    registerStreamHandler(deps);
+    const handler = getHandler();
+    const port = createMockPort();
+
+    handler(port as never, { messages: [{ role: 'user', content: 'test' }], featureId: 'browser-agent' });
+    await new Promise((r) => setTimeout(r, 10));
+
+    port.onDisconnect._fire();
+
+    expect(cancelMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('page content injection', () => {
+    it('LLM request includes system message with page content when executeScript succeeds', async () => {
+      let capturedRequest: CompletionRequest | null = null;
+      let capturedCallbacks: StreamCallbacks = {};
+
+      const mockClient: StreamableClient = {
+        streamCompletion: (req: CompletionRequest, cbs: StreamCallbacks = {}) => {
+          capturedRequest = req;
+          capturedCallbacks = cbs;
+          return { cancel: () => {}, done: new Promise<void>(() => {}) };
+        },
+      };
+
+      const { deps, getHandler } = createStreamDeps({
+        createClient: () => mockClient,
+      });
+
+      const queryActiveTabsMock = mock(async () => [
+        { id: 1, url: 'https://example.com/article' },
+      ]);
+      const executeScriptMock = mock(async () => ({
+        title: 'Example Article',
+        text: 'Article body text here...',
+      }));
+
+      deps.queryActiveTabs = queryActiveTabsMock;
+      deps.executeScript = executeScriptMock;
+
+      registerStreamHandler(deps);
+      const handler = getHandler();
+      const port = createMockPort();
+
+      handler(port as never, {
+        messages: [{ role: 'user', content: 'Summarize this' }],
+        featureId: 'browser-agent',
+      });
+      await new Promise((r) => setTimeout(r, 10));
+
+      expect(capturedRequest).toBeDefined();
+      const req = capturedRequest!;
+      expect(req.messages).toHaveLength(2);
+      expect((req.messages[0] as any).role).toBe('system');
+      expect((req.messages[0] as any).content).toContain('Article body text here');
+      expect((req.messages[1] as any).role).toBe('user');
+      expect((req.messages[1] as any).content).toBe('Summarize this');
+    });
+
+    it('system message includes URL and title', async () => {
+      let capturedRequest: CompletionRequest | null = null;
+
+      const mockClient: StreamableClient = {
+        streamCompletion: (req: CompletionRequest) => {
+          capturedRequest = req;
+          return { cancel: () => {}, done: new Promise<void>(() => {}) };
+        },
+      };
+
+      const { deps, getHandler } = createStreamDeps({
+        createClient: () => mockClient,
+      });
+
+      deps.queryActiveTabs = mock(async () => [
+        { id: 1, url: 'https://example.com/article' },
+      ]);
+      deps.executeScript = mock(async () => ({
+        title: 'Example Article',
+        text: 'Article body text here...',
+      }));
+
+      registerStreamHandler(deps);
+      const handler = getHandler();
+      const port = createMockPort();
+
+      handler(port as never, {
+        messages: [{ role: 'user', content: 'Summarize' }],
+        featureId: 'browser-agent',
+      });
+      await new Promise((r) => setTimeout(r, 10));
+
+      const systemMessage = (capturedRequest!.messages[0] as any).content;
+      expect(systemMessage).toContain('URL: https://example.com/article');
+      expect(systemMessage).toContain('Title: Example Article');
+    });
+
+    it('page content is truncated at 8,000 characters', async () => {
+      let capturedRequest: CompletionRequest | null = null;
+
+      const mockClient: StreamableClient = {
+        streamCompletion: (req: CompletionRequest) => {
+          capturedRequest = req;
+          return { cancel: () => {}, done: new Promise<void>(() => {}) };
+        },
+      };
+
+      const { deps, getHandler } = createStreamDeps({
+        createClient: () => mockClient,
+      });
+
+      const longContent = 'x'.repeat(20000);
+      deps.queryActiveTabs = mock(async () => [
+        { id: 1, url: 'https://example.com' },
+      ]);
+      deps.executeScript = mock(async () => ({
+        title: 'Long Page',
+        text: longContent,
+      }));
+
+      registerStreamHandler(deps);
+      const handler = getHandler();
+      const port = createMockPort();
+
+      handler(port as never, {
+        messages: [{ role: 'user', content: 'Summarize' }],
+        featureId: 'browser-agent',
+      });
+      await new Promise((r) => setTimeout(r, 10));
+
+      const systemMessage = (capturedRequest!.messages[0] as any).content;
+      expect(systemMessage).toContain('[Content truncated');
+      const contentStart = systemMessage.indexOf('Page Content:');
+      const contentEnd = systemMessage.indexOf('[Content truncated');
+      const contentPortion = systemMessage.substring(contentStart, contentEnd);
+      expect(contentPortion.length).toBeLessThanOrEqual(8100);
+    });
+
+    it('chat works without system message when executeScript fails', async () => {
+      let capturedRequest: CompletionRequest | null = null;
+
+      const mockClient: StreamableClient = {
+        streamCompletion: (req: CompletionRequest) => {
+          capturedRequest = req;
+          return { cancel: () => {}, done: new Promise<void>(() => {}) };
+        },
+      };
+
+      const { deps, getHandler } = createStreamDeps({
+        createClient: () => mockClient,
+      });
+
+      deps.queryActiveTabs = mock(async () => [
+        { id: 1, url: 'https://example.com' },
+      ]);
+      deps.executeScript = mock(async () => {
+        throw new Error('Script execution failed');
+      });
+
+      registerStreamHandler(deps);
+      const handler = getHandler();
+      const port = createMockPort();
+
+      handler(port as never, {
+        messages: [{ role: 'user', content: 'Summarize' }],
+        featureId: 'browser-agent',
+      });
+      await new Promise((r) => setTimeout(r, 10));
+
+      expect(capturedRequest).toBeDefined();
+      const req = capturedRequest!;
+      expect(req.messages).toHaveLength(1);
+      expect((req.messages[0] as any).role).toBe('user');
+      expect((req.messages[0] as any).content).toBe('Summarize');
+    });
+
+    it('chat works without system message when no active tab', async () => {
+      let capturedRequest: CompletionRequest | null = null;
+
+      const mockClient: StreamableClient = {
+        streamCompletion: (req: CompletionRequest) => {
+          capturedRequest = req;
+          return { cancel: () => {}, done: new Promise<void>(() => {}) };
+        },
+      };
+
+      const { deps, getHandler } = createStreamDeps({
+        createClient: () => mockClient,
+      });
+
+      deps.queryActiveTabs = mock(async () => []);
+      deps.executeScript = mock(async () => ({
+        title: 'Example',
+        text: 'Content',
+      }));
+
+      registerStreamHandler(deps);
+      const handler = getHandler();
+      const port = createMockPort();
+
+      handler(port as never, {
+        messages: [{ role: 'user', content: 'Summarize' }],
+        featureId: 'browser-agent',
+      });
+      await new Promise((r) => setTimeout(r, 10));
+
+      expect(capturedRequest).toBeDefined();
+      const req = capturedRequest!;
+      expect(req.messages).toHaveLength(1);
+      expect((req.messages[0] as any).role).toBe('user');
+    });
   });
 });
