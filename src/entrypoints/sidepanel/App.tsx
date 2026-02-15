@@ -12,7 +12,9 @@ import {
   INITIAL_DOMAIN_STATE,
   type ChatController,
   type DomainState,
+  type UIMessage,
 } from './chat-controller.ts';
+import { parseExtractionPlanBlocks, type PlanBlock } from './plan-block-parser.ts';
 
 const FONT_STACK = '"DM Sans", "Outfit", "Source Sans 3", system-ui, sans-serif';
 
@@ -159,7 +161,6 @@ const panelStyles: Record<string, React.CSSProperties> = {
     marginLeft: 2,
   },
   gearButton: {
-    marginLeft: 'auto',
     background: 'none',
     border: 'none',
     cursor: 'pointer',
@@ -233,6 +234,8 @@ export default function App() {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [inputValue, setInputValue] = useState('');
   const [domainState, setDomainState] = useState<DomainState>(INITIAL_DOMAIN_STATE);
+  const [planState, setPlanState] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [appliedBlocks, setAppliedBlocks] = useState<Record<string, 'applied' | 'error'>>({});
 
   const refreshDomainState = useCallback(async () => {
     const state = await loadDomainState({
@@ -300,6 +303,54 @@ export default function App() {
     setDomainState((prev) => ({ ...prev, muted: true, reason: null }));
   }
 
+  async function handleGeneratePlan() {
+    if (planState === 'loading') return;
+    if (!domainState.domain) return;
+
+    setPlanState('loading');
+    try {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      const tab = tabs[0];
+      if (!tab?.id) { setPlanState('error'); return; }
+
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => document.documentElement.outerHTML,
+      });
+      const html = results?.[0]?.result ?? '';
+
+      await sendMessage('generateExtractionPlan', { domain: domainState.domain, html });
+      setPlanState('success');
+      setTimeout(() => setPlanState('idle'), 2000);
+    } catch {
+      setPlanState('error');
+      setTimeout(() => setPlanState('idle'), 2000);
+    }
+  }
+
+  async function handleApplyPlanChanges(block: PlanBlock, msgId: string, blockIndex: number) {
+    if (!block.parsed) {
+      setAppliedBlocks((prev) => ({ ...prev, [`${msgId}-${blockIndex}`]: 'error' }));
+      return;
+    }
+    try {
+      const currentPlan = await sendMessage('getExtractionPlan', { domain: domainState.domain! });
+      const merged = { ...(currentPlan ?? {}), ...block.parsed };
+      await sendMessage('generateExtractionPlan', { domain: domainState.domain!, html: JSON.stringify(merged) });
+      setAppliedBlocks((prev) => ({ ...prev, [`${msgId}-${blockIndex}`]: 'applied' }));
+
+      try {
+        const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+        const tab = tabs[0];
+        if (tab?.id) {
+          await chrome.tabs.sendMessage(tab.id, { type: 'refreshVisualizer' });
+        }
+      } catch { /* ignore - tab might not have content script */ }
+    } catch {
+      setAppliedBlocks((prev) => ({ ...prev, [`${msgId}-${blockIndex}`]: 'error' }));
+    }
+  }
+
   function handleOpenSettings() {
     void sendMessage('openSettings');
   }
@@ -316,6 +367,72 @@ export default function App() {
       e.preventDefault();
       handleSubmit();
     }
+  }
+
+  function renderAssistantContent(msg: UIMessage) {
+    const blocks = parseExtractionPlanBlocks(msg.content);
+    if (blocks.length === 0) return msg.content;
+
+    const segments: React.ReactNode[] = [];
+    let cursor = 0;
+
+    blocks.forEach((block, idx) => {
+      if (block.startIndex > cursor) {
+        segments.push(<span key={`t-${idx}`}>{msg.content.slice(cursor, block.startIndex)}</span>);
+      }
+
+      const blockKey = `${msg.id}-${idx}`;
+      const blockStatus = appliedBlocks[blockKey];
+
+      segments.push(
+        <div key={`b-${idx}`} style={{ margin: '6px 0' }}>
+          <pre style={{
+            fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace',
+            backgroundColor: '#f3f4f6',
+            border: '1px solid #e5e7eb',
+            borderRadius: 6,
+            padding: 8,
+            overflowX: 'auto',
+            fontSize: 12,
+            margin: 0,
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-word',
+          }}>{block.json}</pre>
+          <button
+            onClick={() => void handleApplyPlanChanges(block, msg.id, idx)}
+            disabled={blockStatus === 'applied'}
+            style={{
+              marginTop: 4,
+              backgroundColor:
+                blockStatus === 'applied' ? '#22c55e'
+                : blockStatus === 'error' ? '#ef4444'
+                : '#3b82f6',
+              color: '#fff',
+              border: 'none',
+              borderRadius: 6,
+              padding: '4px 12px',
+              fontSize: 12,
+              fontWeight: 500,
+              fontFamily: FONT_STACK,
+              cursor: blockStatus === 'applied' ? 'default' : 'pointer',
+              transition: 'background-color 0.15s',
+            }}
+          >
+            {blockStatus === 'applied' ? 'Applied \u2713'
+              : blockStatus === 'error' ? 'Invalid JSON'
+              : 'Apply changes'}
+          </button>
+        </div>,
+      );
+
+      cursor = block.endIndex;
+    });
+
+    if (cursor < msg.content.length) {
+      segments.push(<span key="tail">{msg.content.slice(cursor)}</span>);
+    }
+
+    return <>{segments}</>;
   }
 
   return (
@@ -336,15 +453,32 @@ export default function App() {
       <div style={panelStyles.header}>
         <div style={panelStyles.headerDot} />
         <h1 style={panelStyles.headerTitle}>Browser Agent</h1>
-        <button
-          onClick={handleOpenSettings}
-          style={panelStyles.gearButton}
-          aria-label="Settings"
-        >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M6.5 1L6.1 2.8C5.7 2.9 5.3 3.1 5 3.4L3.2 2.8L1.7 5.4L3.1 6.7C3 7 3 7.2 3 7.5C3 7.8 3 8 3.1 8.3L1.7 9.6L3.2 12.2L5 11.6C5.3 11.9 5.7 12.1 6.1 12.2L6.5 14H9.5L9.9 12.2C10.3 12.1 10.7 11.9 11 11.6L12.8 12.2L14.3 9.6L12.9 8.3C13 8 13 7.8 13 7.5C13 7.2 13 7 12.9 6.7L14.3 5.4L12.8 2.8L11 3.4C10.7 3.1 10.3 2.9 9.9 2.8L9.5 1H6.5ZM8 5.5C9.1 5.5 10 6.4 10 7.5C10 8.6 9.1 9.5 8 9.5C6.9 9.5 6 8.6 6 7.5C6 6.4 6.9 5.5 8 5.5Z" fill="#6b7280" />
-          </svg>
-        </button>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 4, alignItems: 'center' }}>
+          <button
+            onClick={() => void handleGeneratePlan()}
+            style={{
+              ...panelStyles.gearButton,
+              marginLeft: 0,
+            }}
+            aria-label="Generate extraction plan"
+            disabled={planState === 'loading' || !domainState.domain || domainState.reason === 'unsupported-page'}
+          >
+            {planState === 'loading' ? (
+              <span style={{ ...panelStyles.streamingDot, animation: 'pulse 1.2s ease-in-out infinite' }} />
+            ) : planState === 'success' ? (
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 8L6.5 11.5L13 5" stroke="#22c55e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            ) : planState === 'error' ? (
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 4L12 12M12 4L4 12" stroke="#ef4444" strokeWidth="2" strokeLinecap="round"/></svg>
+            ) : (
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 4H14M2 8H10M2 12H7" stroke="#6b7280" strokeWidth="1.5" strokeLinecap="round"/></svg>
+            )}
+          </button>
+          <button onClick={handleOpenSettings} style={{ ...panelStyles.gearButton, marginLeft: 0 }} aria-label="Settings">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M6.5 1L6.1 2.8C5.7 2.9 5.3 3.1 5 3.4L3.2 2.8L1.7 5.4L3.1 6.7C3 7 3 7.2 3 7.5C3 7.8 3 8 3.1 8.3L1.7 9.6L3.2 12.2L5 11.6C5.3 11.9 5.7 12.1 6.1 12.2L6.5 14H9.5L9.9 12.2C10.3 12.1 10.7 11.9 11 11.6L12.8 12.2L14.3 9.6L12.9 8.3C13 8 13 7.8 13 7.5C13 7.2 13 7 12.9 6.7L14.3 5.4L12.8 2.8L11 3.4C10.7 3.1 10.3 2.9 9.9 2.8L9.5 1H6.5ZM8 5.5C9.1 5.5 10 6.4 10 7.5C10 8.6 9.1 9.5 8 9.5C6.9 9.5 6 8.6 6 7.5C6 6.4 6.9 5.5 8 5.5Z" fill="#6b7280" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       <div style={panelStyles.domainStrip}>
@@ -444,7 +578,7 @@ export default function App() {
               }}
             >
               <div style={getMessageStyle(msg.role)}>
-                {msg.content}
+                {msg.role === 'assistant' ? renderAssistantContent(msg) : msg.content}
                 {state.isStreaming &&
                   msg.role === 'assistant' &&
                   msg.id === state.messages[state.messages.length - 1]?.id && (
