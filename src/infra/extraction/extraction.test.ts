@@ -414,9 +414,9 @@ describe('ExtractionPlanGenerator', () => {
   it('prompt includes few-shot example with CSS selectors', async () => {
     await generator.generate('example.com', '<html><body>test</body></html>');
     const promptArg = mockLlmCall.mock.calls[0]?.[0] as string;
-    expect(promptArg).toContain('news.example.com');
-    expect(promptArg).toContain('.story .title');
-    expect(promptArg).toContain('#main-content');
+    expect(promptArg).toContain('shop.example.com');
+    expect(promptArg).toContain('.product-card .name');
+    expect(promptArg).toContain('#catalog');
   });
 
   it('prompt includes strengthened primaryLinkSelector instruction with CSS examples', async () => {
