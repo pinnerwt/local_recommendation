@@ -67,6 +67,36 @@ export function registerBreathingLightListener(): void {
       })();
     }
 
+    if (message?.type === 'toggleVisualizer') {
+      void (async () => {
+        const { activateOverlays, deactivateOverlays } = await import('../../features/extraction-plan-visualizer/index.ts');
+        if (message.active) {
+          try {
+            const domain = new URL(window.location.href).hostname;
+            const plan = await sendMessage('getExtractionPlan', { domain });
+            activateOverlays(plan ?? undefined);
+          } catch {
+            activateOverlays();
+          }
+        } else {
+          deactivateOverlays();
+        }
+      })();
+    }
+
+    if (message?.type === 'refreshVisualizer') {
+      void (async () => {
+        const { isVisualizerActive, activateOverlays } = await import('../../features/extraction-plan-visualizer/index.ts');
+        if (isVisualizerActive()) {
+          try {
+            const domain = new URL(window.location.href).hostname;
+            const plan = await sendMessage('getExtractionPlan', { domain });
+            activateOverlays(plan ?? undefined);
+          } catch { /* ignore */ }
+        }
+      })();
+    }
+
     return undefined;
   });
 }

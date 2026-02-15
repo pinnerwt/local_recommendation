@@ -207,6 +207,28 @@ describe('background message handlers', () => {
     expect(deps.cacheExtractionPlan).toHaveBeenCalledTimes(1);
   });
 
+  it('cacheExtractionPlan saves plan directly without LLM generation', async () => {
+    const handler = handlers.cacheExtractionPlan;
+    expect(handler).toBeDefined();
+
+    const genCallsBefore = (deps.generateExtractionPlan as ReturnType<typeof mock>).mock.calls.length;
+
+    const plan = {
+      version: 1,
+      domain: 'test.dev',
+      selectors: {},
+      transforms: [],
+      contentSelector: 'main',
+      stripSelectors: [],
+      primaryLinkSelector: '.post > a',
+    };
+
+    await handler!({ data: { domain: 'test.dev', plan } });
+
+    expect(deps.cacheExtractionPlan).toHaveBeenCalledWith('test.dev', plan);
+    expect((deps.generateExtractionPlan as ReturnType<typeof mock>).mock.calls.length).toBe(genCallsBefore);
+  });
+
   it('openBackgroundTab creates tab with active: false', async () => {
     const handler = handlers.openBackgroundTab;
     expect(handler).toBeDefined();

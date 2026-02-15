@@ -99,12 +99,13 @@ describe('extraction-plan-visualizer', () => {
     expect(el.style.outline).toBe('');
   });
 
-  it('activateOverlays with no plan is a no-op', () => {
+  it('activateOverlays with no plan shows notice message', () => {
     activateOverlays();
 
-    expect(document.querySelectorAll('[data-plan-visualizer]')).toHaveLength(0);
-    expect(document.querySelectorAll('[data-plan-visualizer-label]')).toHaveLength(0);
-    expect(isVisualizerActive()).toBe(false);
+    const labels = document.querySelectorAll('[data-plan-visualizer-label]');
+    expect(labels).toHaveLength(1);
+    expect((labels[0] as HTMLElement).textContent).toContain('No extraction plan');
+    expect(isVisualizerActive()).toBe(true);
   });
 
   it('invalid selector in plan does not throw', () => {

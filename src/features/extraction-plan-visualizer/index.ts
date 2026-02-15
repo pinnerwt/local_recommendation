@@ -71,10 +71,31 @@ const extractionPlanVisualizerModule: FeatureModule = {
 
 export function activateOverlays(plan?: ExtractionPlan): void {
   const targetPlan = plan ?? activePlan;
-  if (!targetPlan) return;
-
   deactivateOverlays();
   active = true;
+
+  if (!targetPlan) {
+    const notice = document.createElement('div');
+    notice.setAttribute(LABEL_ATTR, 'true');
+    notice.textContent = 'No extraction plan for this domain. Use the sidebar button to generate one.';
+    notice.style.cssText = [
+      'position: fixed',
+      'top: 10px',
+      'right: 10px',
+      'font-size: 13px',
+      'font-family: system-ui, sans-serif',
+      'background: #fef3c7',
+      'color: #92400e',
+      'border: 1px solid #f59e0b',
+      'padding: 8px 12px',
+      'border-radius: 6px',
+      'pointer-events: none',
+      'z-index: 2147483646',
+      'max-width: 300px',
+    ].join(';');
+    document.body.appendChild(notice);
+    return;
+  }
 
   const mappings = getSelectorMappings(targetPlan);
   for (const mapping of mappings) {

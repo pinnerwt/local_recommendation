@@ -693,6 +693,10 @@ export function registerMessageHandlers(
     return jobId;
   });
 
+  register('cacheExtractionPlan', async ({ data }) => {
+    await deps.cacheExtractionPlan(data.domain, data.plan);
+  });
+
   register('openBackgroundTab', async ({ data }) => {
     const url = data.url?.trim();
     if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {

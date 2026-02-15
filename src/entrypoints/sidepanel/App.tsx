@@ -236,6 +236,7 @@ export default function App() {
   const [domainState, setDomainState] = useState<DomainState>(INITIAL_DOMAIN_STATE);
   const [planState, setPlanState] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [appliedBlocks, setAppliedBlocks] = useState<Record<string, 'applied' | 'error'>>({});
+  const [visualizerActive, setVisualizerActive] = useState(false);
 
   const refreshDomainState = useCallback(async () => {
     const state = await loadDomainState({
@@ -328,6 +329,17 @@ export default function App() {
     }
   }
 
+  async function handleToggleVisualizer() {
+    try {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      const tab = tabs[0];
+      if (!tab?.id) return;
+      const newState = !visualizerActive;
+      await chrome.tabs.sendMessage(tab.id, { type: 'toggleVisualizer', active: newState });
+      setVisualizerActive(newState);
+    } catch { /* tab might not have content script */ }
+  }
+
   async function handleApplyPlanChanges(block: PlanBlock, msgId: string, blockIndex: number) {
     if (!block.parsed) {
       setAppliedBlocks((prev) => ({ ...prev, [`${msgId}-${blockIndex}`]: 'error' }));
@@ -335,8 +347,8 @@ export default function App() {
     }
     try {
       const currentPlan = await sendMessage('getExtractionPlan', { domain: domainState.domain! });
-      const merged = { ...(currentPlan ?? {}), ...block.parsed };
-      await sendMessage('generateExtractionPlan', { domain: domainState.domain!, html: JSON.stringify(merged) });
+      const merged = { ...(currentPlan ?? {}), ...block.parsed } as import('../../infra/messaging/contracts.ts').ExtractionPlan;
+      await sendMessage('cacheExtractionPlan', { domain: domainState.domain!, plan: merged });
       setAppliedBlocks((prev) => ({ ...prev, [`${msgId}-${blockIndex}`]: 'applied' }));
 
       try {
@@ -472,6 +484,20 @@ export default function App() {
             ) : (
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 4H14M2 8H10M2 12H7" stroke="#6b7280" strokeWidth="1.5" strokeLinecap="round"/></svg>
             )}
+          </button>
+          <button
+            onClick={() => void handleToggleVisualizer()}
+            style={{
+              ...panelStyles.gearButton,
+              marginLeft: 0,
+            }}
+            aria-label="Toggle extraction plan visualizer"
+            disabled={!domainState.domain || domainState.reason === 'unsupported-page'}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style={{ opacity: visualizerActive ? 1 : 0.5 }}>
+              <path d="M1 8s2.5-5 7-5 7 5 7 5-2.5 5-7 5S1 8 1 8z" stroke={visualizerActive ? '#3b82f6' : '#6b7280'} strokeWidth="1.5" fill="none"/>
+              <circle cx="8" cy="8" r="2" stroke={visualizerActive ? '#3b82f6' : '#6b7280'} strokeWidth="1.5" fill="none"/>
+            </svg>
           </button>
           <button onClick={handleOpenSettings} style={{ ...panelStyles.gearButton, marginLeft: 0 }} aria-label="Settings">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">

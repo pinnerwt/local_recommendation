@@ -148,6 +148,7 @@ export interface ProtocolMap {
   // Extraction
   getExtractionPlan(data: { domain: string }): ExtractionPlan | null;
   generateExtractionPlan(data: { domain: string; html: string }): string; // returns job ID
+  cacheExtractionPlan(data: { domain: string; plan: ExtractionPlan }): void;
 
   // Token usage
   getTokenUsage(data: { period: 'today' | 'week' | 'month' | 'all' }): TokenUsage[];

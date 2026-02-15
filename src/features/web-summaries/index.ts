@@ -3,6 +3,7 @@ import { sendMessage } from '../../infra/messaging/rpc.ts';
 import type { ExtractionPlan } from '../../infra/messaging/contracts.ts';
 import { createLogger } from '../../infra/logging/logger.ts';
 import { extractJsonFromLlm } from '../../infra/llm/extract-json.ts';
+import { extractPrimaryLinks } from '../../infra/extraction/link-extractor.ts';
 import { LiveThread } from './live-thread.ts';
 import { detectSearchQuery } from './query-detector.ts';
 import { summarizeQuery, type SummarizerDeps } from './summarizer.ts';
@@ -11,14 +12,8 @@ let panelElement: HTMLDivElement | null = null;
 const log = createLogger('feature:web-summaries');
 
 function extractSearchResults(plan?: ExtractionPlan): Array<{ url: string; title: string }> {
-  const selector = plan?.primaryLinkSelector ?? 'a[href]';
-  return [...document.querySelectorAll(selector)]
-    .filter((el): el is HTMLAnchorElement => el instanceof HTMLAnchorElement)
-    .map((a) => ({
-      url: a.href,
-      title: (a.textContent ?? '').trim(),
-    }))
-    .filter((link) => link.url.startsWith('http'))
+  return extractPrimaryLinks(plan)
+    .map((link) => ({ url: link.url, title: link.text }))
     .slice(0, 10);
 }
 

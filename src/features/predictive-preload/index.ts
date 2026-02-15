@@ -3,6 +3,7 @@ import { sendMessage } from '../../infra/messaging/rpc.ts';
 import type { ExtractionPlan, UserSignal } from '../../infra/messaging/contracts.ts';
 import { createLogger } from '../../infra/logging/logger.ts';
 import { extractJsonFromLlm } from '../../infra/llm/extract-json.ts';
+import { extractPrimaryLinks } from '../../infra/extraction/link-extractor.ts';
 import {
   Predictor,
   type PredictionContext,
@@ -33,17 +34,6 @@ function toDomain(url: string): string {
     log.error('failed to parse domain URL', e);
     return '';
   }
-}
-
-function extractOutgoingLinks(plan?: ExtractionPlan): Array<{ url: string; text: string }> {
-  const selector = plan?.primaryLinkSelector ?? 'a[href]';
-  return [...document.querySelectorAll(selector)]
-    .filter((a): a is HTMLAnchorElement => a instanceof HTMLAnchorElement)
-    .map((a) => ({
-      url: a.href,
-      text: (a.textContent ?? '').trim(),
-    }))
-    .filter((link) => link.url.startsWith('http'));
 }
 
 function extractPageTopics(): string[] {
@@ -157,7 +147,7 @@ async function initialize(): Promise<void> {
     const context: PredictionContext = {
       currentUrl: window.location.href,
       currentTitle: document.title,
-      outgoingLinks: extractOutgoingLinks(activePlan),
+      outgoingLinks: extractPrimaryLinks(activePlan),
       pageTopics: extractPageTopics(),
     };
 
