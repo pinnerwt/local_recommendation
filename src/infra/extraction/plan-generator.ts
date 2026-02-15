@@ -31,8 +31,10 @@ function buildPrompt(domain: string, html: string): string {
     'The plan must have this exact schema:',
     '{ "version": 1, "domain": string, "selectors": Record<string, string>,',
     '  "transforms": Array<{ field: string, op: string }>,',
-    '  "contentSelector": string, "stripSelectors": string[] }',
+    '  "contentSelector": string, "stripSelectors": string[],',
+    '  "primaryLinkSelector": string }',
     'Valid ops: "extractNumber", "extractText", "trim"',
+    '"primaryLinkSelector" targets the primary content links on this page — story titles on news aggregators, search result links on search engines, post titles on forums. Do NOT target navigation links, metadata badges, footer links, or site chrome. The selector should match <a> elements directly.',
     'Respond with ONLY the JSON, no markdown fences or explanation.',
     '',
     'HTML:',
@@ -51,7 +53,7 @@ function validatePlan(plan: unknown): asserts plan is ExtractionPlan {
   }
 
   const p = plan as Record<string, unknown>;
-  const requiredFields = ['version', 'domain', 'selectors', 'transforms', 'contentSelector', 'stripSelectors'];
+  const requiredFields = ['version', 'domain', 'selectors', 'transforms', 'contentSelector', 'stripSelectors', 'primaryLinkSelector'];
 
   for (const field of requiredFields) {
     if (!(field in p)) {
@@ -65,5 +67,9 @@ function validatePlan(plan: unknown): asserts plan is ExtractionPlan {
 
   if (!Array.isArray(p.transforms) || !Array.isArray(p.stripSelectors)) {
     throw new Error('Invalid extraction plan: transforms and stripSelectors must be arrays');
+  }
+
+  if (typeof p.primaryLinkSelector !== 'string' || (p.primaryLinkSelector as string).trim() === '') {
+    throw new Error('Invalid extraction plan: primaryLinkSelector must be a non-empty string');
   }
 }

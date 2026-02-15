@@ -50,6 +50,7 @@ function installDom(html: string): Document {
     Node: window.Node,
     Element: window.Element,
     HTMLElement: window.HTMLElement,
+    HTMLAnchorElement: window.HTMLAnchorElement,
     MutationObserver: window.MutationObserver,
   });
   return window.document;
@@ -91,7 +92,7 @@ describe('web-summaries mount wiring', () => {
     moduleUnderTest.unmount();
   });
 
-  it('extractSearchResults() extracts Google links with h3 titles', () => {
+  it('extractSearchResults() extracts all HTTP links without a plan', () => {
     installDom(`
       <a href="https://alpha.dev"><h3>Alpha Result</h3></a>
       <a href="https://beta.dev"><h3>Beta Result</h3></a>
@@ -104,25 +105,24 @@ describe('web-summaries mount wiring', () => {
     ]);
   });
 
-  it('extractSearchResults() falls back to Bing and DuckDuckGo selectors', () => {
+  it('extractSearchResults() uses primaryLinkSelector from plan', () => {
     installDom(`
-      <div class="b_algo"><a href="https://bing.dev/a"> Bing A </a></div>
-      <div class="b_algo"><a href="https://bing.dev/b">Bing B</a></div>
+      <div class="result"><a href="https://found.dev">Found</a></div>
+      <nav><a href="https://nav.dev">Nav</a></nav>
     `);
 
-    expect(extractSearchResults()).toEqual([
-      { url: 'https://bing.dev/a', title: 'Bing A' },
-      { url: 'https://bing.dev/b', title: 'Bing B' },
-    ]);
+    const plan = {
+      version: 1,
+      domain: 'example.com',
+      selectors: {},
+      transforms: [],
+      contentSelector: 'body',
+      stripSelectors: [],
+      primaryLinkSelector: '.result > a',
+    };
 
-    installDom(`
-      <a class="result__a" href="https://ddg.dev/1">DDG One</a>
-      <a class="result__a" href="https://ddg.dev/2"> DDG Two </a>
-    `);
-
-    expect(extractSearchResults()).toEqual([
-      { url: 'https://ddg.dev/1', title: 'DDG One' },
-      { url: 'https://ddg.dev/2', title: 'DDG Two' },
+    expect(extractSearchResults(plan)).toEqual([
+      { url: 'https://found.dev', title: 'Found' },
     ]);
   });
 

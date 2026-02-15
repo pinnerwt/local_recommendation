@@ -1,4 +1,5 @@
 import { createLogger } from '../../infra/logging/logger.ts';
+import type { ExtractionPlan } from '../../infra/messaging/contracts.ts';
 
 export interface PageContext {
   url: string;
@@ -8,7 +9,7 @@ export interface PageContext {
 export interface FeatureModule {
   id: string;
   shouldActivate: (url: string, context: PageContext) => boolean;
-  mount: (container: HTMLElement) => void;
+  mount: (container: HTMLElement, plan?: ExtractionPlan) => void;
   unmount: () => void;
 }
 
@@ -30,6 +31,7 @@ export class FeatureRegistry {
     container: HTMLElement,
     context: PageContext,
     toggles?: Record<string, boolean>,
+    plan?: ExtractionPlan,
   ): void {
     for (const feature of this.registered) {
       if (toggles && toggles[feature.id] === false) {
@@ -41,7 +43,7 @@ export class FeatureRegistry {
         continue;
       }
 
-      feature.mount(container);
+      feature.mount(container, plan);
       this.activeIds.add(feature.id);
       log.debug('feature mounted', { featureId: feature.id });
     }

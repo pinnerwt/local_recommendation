@@ -65,6 +65,7 @@ export interface ExtractionPlan {
   transforms: Array<{ field: string; op: string }>;
   contentSelector: string;
   stripSelectors: string[];
+  primaryLinkSelector: string;
 }
 
 export interface TokenUsage {

@@ -88,6 +88,7 @@ describe('background message handlers', () => {
         transforms: [],
         contentSelector: 'article',
         stripSelectors: [],
+        primaryLinkSelector: '.main-link',
       } as ExtractionPlan)),
       generateExtractionPlan: mock(async (_domain: string, _html: string) => ({
         version: 1,
@@ -96,6 +97,7 @@ describe('background message handlers', () => {
         transforms: [],
         contentSelector: 'article',
         stripSelectors: [],
+        primaryLinkSelector: '.main-link',
       } as ExtractionPlan)),
       cacheExtractionPlan: mock(async (_domain: string, _plan: ExtractionPlan) => {}),
     };
@@ -752,6 +754,60 @@ describe('stream handler', () => {
       expect(req.messages).toHaveLength(1);
       expect((req.messages[0] as any).role).toBe('user');
       expect((req.messages[0] as any).content).toBe('Summarize');
+    });
+
+    it('includes plan context when getExtractionPlanByDomain returns a plan', async () => {
+      let capturedRequest: CompletionRequest | null = null;
+
+      const mockClient: StreamableClient = {
+        streamCompletion: (req: CompletionRequest) => {
+          capturedRequest = req;
+          return { cancel: () => {}, done: new Promise<void>(() => {}) };
+        },
+      };
+
+      const plan: ExtractionPlan = {
+        version: 1,
+        domain: 'example.com',
+        selectors: { title: 'h1' },
+        transforms: [],
+        contentSelector: 'article',
+        stripSelectors: ['.ads'],
+        primaryLinkSelector: '.story > a',
+      };
+
+      const { deps, getHandler } = createStreamDeps({
+        createClient: () => mockClient,
+        getExtractionPlanByDomain: mock(async () => plan),
+      });
+
+      deps.queryActiveTabs = mock(async () => [
+        { id: 1, url: 'https://example.com/page' },
+      ]);
+      deps.executeScript = mock(async () => ({
+        title: 'Example Page',
+        text: 'Page content',
+      }));
+
+      registerStreamHandler(deps);
+      const handler = getHandler();
+      const port = createMockPort();
+
+      handler(port as never, {
+        messages: [{ role: 'user', content: 'Change selector' }],
+        featureId: 'browser-agent',
+      });
+      await new Promise((r) => setTimeout(r, 10));
+
+      expect(capturedRequest).toBeDefined();
+      const req = capturedRequest!;
+      expect(req.messages).toHaveLength(3);
+      expect((req.messages[0] as { role: string }).role).toBe('system');
+      expect((req.messages[1] as { role: string }).role).toBe('system');
+      expect((req.messages[1] as { content: string }).content).toContain('ExtractionPlan');
+      expect((req.messages[1] as { content: string }).content).toContain('primaryLinkSelector');
+      expect((req.messages[1] as { content: string }).content).toContain('extraction-plan');
+      expect((req.messages[2] as { role: string }).role).toBe('user');
     });
 
     it('chat works without system message when no active tab', async () => {

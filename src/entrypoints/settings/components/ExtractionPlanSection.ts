@@ -18,6 +18,7 @@ interface PlanShape {
   version: number;
   domain: string;
   selectors: Record<string, unknown>;
+  primaryLinkSelector?: string;
 }
 
 function hasRequiredFields(plan: unknown): plan is PlanShape {

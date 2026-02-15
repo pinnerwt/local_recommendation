@@ -1,5 +1,6 @@
 import type { FeatureModule } from '../../infra/ui/feature-registry.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
+import type { ExtractionPlan } from '../../infra/messaging/contracts.ts';
 import { getBadgeColor, getBadgeTooltip, type BadgeColor } from './badge-logic.ts';
 import { detectLinkHeavyPage } from './page-detector.ts';
 import { scoreLinks, type ScoringDeps } from './scoring.ts';
@@ -127,10 +128,17 @@ async function batchScore(
 const intentLabelingModule: FeatureModule = {
   id: 'intent-labeling',
   shouldActivate: () => true,
-  mount: (_container) => {
-    const anchors = Array.from(document.querySelectorAll('a[href]')).filter((anchor) =>
-      isMainContentLink(anchor as HTMLAnchorElement),
-    ) as HTMLAnchorElement[];
+  mount: (_container, plan?: ExtractionPlan) => {
+    let anchors: HTMLAnchorElement[];
+    if (plan?.primaryLinkSelector) {
+      anchors = Array.from(document.querySelectorAll(plan.primaryLinkSelector)).filter(
+        (el): el is HTMLAnchorElement => el instanceof HTMLAnchorElement,
+      );
+    } else {
+      anchors = Array.from(document.querySelectorAll('a[href]')).filter((anchor) =>
+        isMainContentLink(anchor as HTMLAnchorElement),
+      ) as HTMLAnchorElement[];
+    }
 
     const isLinkHeavy = detectLinkHeavyPage({
       getMainContentLinks: () =>

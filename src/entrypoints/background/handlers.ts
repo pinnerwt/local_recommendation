@@ -830,12 +830,14 @@ export interface StreamHandlerDeps {
   createClient?: (config: LlmConfig) => StreamableClient;
   queryActiveTabs?: () => Promise<Array<{ id?: number; url?: string }>>;
   executeScript?: (tabId: number) => Promise<{ title: string; text: string } | null>;
+  getExtractionPlanByDomain?: (domain: string) => Promise<ExtractionPlan | null>;
 }
 
 export function createStreamHandlerDeps(): StreamHandlerDeps {
   return {
     getLlmConfig,
     handleStreamPorts: rpcHandleStreamPorts,
+    getExtractionPlanByDomain: getCachedExtractionPlan,
   };
 }
 
@@ -846,6 +848,14 @@ export function registerStreamHandler(deps: StreamHandlerDeps): void {
 }
 
 const PAGE_CONTENT_LIMIT = 8000;
+
+export function buildPlanContextMessage(plan: ExtractionPlan): { role: 'system'; content: string } {
+  const planJson = JSON.stringify(plan, null, 2);
+  return {
+    role: 'system' as const,
+    content: `The current domain has an ExtractionPlan for content extraction:\n\n${planJson}\n\nIf the user asks to modify the extraction plan, respond with the updated plan as a JSON code block tagged \`extraction-plan\`. Include only the changed fields merged with the existing plan. Example:\n\n\`\`\`extraction-plan\n{ "primaryLinkSelector": ".new-selector > a" }\n\`\`\``,
+  };
+}
 
 export function buildPageContextMessage(pageInfo: { url: string; title: string; content: string }): { role: 'system'; content: string } {
   let content = pageInfo.content;
@@ -909,9 +919,24 @@ async function handleStreamRequest(
     if (pageContent) {
       streamLog.debug('page context attached', { url: pageContent.url, contentLength: pageContent.content.length });
     }
-    const messagesWithContext = pageContent
-      ? [buildPageContextMessage(pageContent), ...msg.messages]
-      : msg.messages;
+
+    let planContext: { role: 'system'; content: string } | null = null;
+    if (pageContent?.url && deps.getExtractionPlanByDomain) {
+      try {
+        const pageDomain = new URL(pageContent.url).hostname;
+        const plan = await deps.getExtractionPlanByDomain(pageDomain);
+        if (plan) {
+          planContext = buildPlanContextMessage(plan);
+        }
+      } catch {
+        streamLog.debug('plan context resolution skipped');
+      }
+    }
+
+    const systemMessages: CompletionRequest['messages'] = [];
+    if (pageContent) systemMessages.push(buildPageContextMessage(pageContent));
+    if (planContext) systemMessages.push(planContext);
+    const messagesWithContext = [...systemMessages, ...msg.messages];
 
     const request: CompletionRequest = {
       messages: messagesWithContext,

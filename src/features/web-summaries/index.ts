@@ -1,5 +1,6 @@
 import type { FeatureModule } from '../../infra/ui/feature-registry.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
+import type { ExtractionPlan } from '../../infra/messaging/contracts.ts';
 import { createLogger } from '../../infra/logging/logger.ts';
 import { extractJsonFromLlm } from '../../infra/llm/extract-json.ts';
 import { LiveThread } from './live-thread.ts';
@@ -9,37 +10,22 @@ import { summarizeQuery, type SummarizerDeps } from './summarizer.ts';
 let panelElement: HTMLDivElement | null = null;
 const log = createLogger('feature:web-summaries');
 
-function extractSearchResults(): Array<{ url: string; title: string }> {
-  const googleLinks = [...document.querySelectorAll('a:has(h3)')].map((anchor) => ({
-    url: (anchor as HTMLAnchorElement).href,
-    title: anchor.querySelector('h3')?.textContent ?? '',
-  }));
-
-  if (googleLinks.length > 0) {
-    return googleLinks.filter((link) => link.url.startsWith('http')).slice(0, 10);
-  }
-
-  const bingLinks = [...document.querySelectorAll('.b_algo a')].map((anchor) => ({
-    url: (anchor as HTMLAnchorElement).href,
-    title: (anchor.textContent ?? '').trim(),
-  }));
-
-  if (bingLinks.length > 0) {
-    return bingLinks.filter((link) => link.url.startsWith('http')).slice(0, 10);
-  }
-
-  const duckDuckGoLinks = [...document.querySelectorAll('.result__a')].map((anchor) => ({
-    url: (anchor as HTMLAnchorElement).href,
-    title: (anchor.textContent ?? '').trim(),
-  }));
-
-  return duckDuckGoLinks.filter((link) => link.url.startsWith('http')).slice(0, 10);
+function extractSearchResults(plan?: ExtractionPlan): Array<{ url: string; title: string }> {
+  const selector = plan?.primaryLinkSelector ?? 'a[href]';
+  return [...document.querySelectorAll(selector)]
+    .filter((el): el is HTMLAnchorElement => el instanceof HTMLAnchorElement)
+    .map((a) => ({
+      url: a.href,
+      title: (a.textContent ?? '').trim(),
+    }))
+    .filter((link) => link.url.startsWith('http'))
+    .slice(0, 10);
 }
 
 const webSummariesModule: FeatureModule = {
   id: 'web-summaries',
   shouldActivate: (url, _context) => detectSearchQuery(url) !== null,
-  mount: (container) => {
+  mount: (container, plan) => {
     if (panelElement) {
       return;
     }
@@ -73,7 +59,7 @@ const webSummariesModule: FeatureModule = {
 
     const query = detectSearchQuery(window.location.href);
     const deps: SummarizerDeps = {
-      fetchResults: async (_query) => extractSearchResults(),
+      fetchResults: async (_query) => extractSearchResults(plan),
       extractContent: async (url) =>
         sendMessage('requestCompletion', {
           messages: [

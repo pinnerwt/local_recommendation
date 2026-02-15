@@ -76,6 +76,7 @@ describe('ProtocolMap type contracts', () => {
       transforms: [{ field: 'score', op: 'extractNumber' }],
       contentSelector: '.comment-tree',
       stripSelectors: ['.reply-link'],
+      primaryLinkSelector: '.titleline > a',
     };
     expect(plan.version).toBe(1);
     expect(plan.selectors['title']).toBe('.titleline > a');

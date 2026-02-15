@@ -1,6 +1,6 @@
 import '../../test-utils/setup.ts';
 import { describe, it, expect, beforeEach, mock } from 'bun:test';
-import type { FeatureToggles } from '../../infra/messaging/contracts.ts';
+import type { ExtractionPlan, FeatureToggles } from '../../infra/messaging/contracts.ts';
 import type { SignalReporter } from '../../infra/recommendation/signal-collector.ts';
 import { FeatureRegistry } from '../../infra/ui/feature-registry.ts';
 import { SignalCollector } from '../../infra/recommendation/signal-collector.ts';
@@ -56,6 +56,8 @@ type BootstrapDeps = {
   isDomainMuted: (domain: string) => Promise<boolean>;
   getFeatureToggles: () => Promise<FeatureToggles>;
   getSubscriptionStatus: () => Promise<SubscriptionStatus>;
+  getExtractionPlan: (domain: string) => Promise<ExtractionPlan | null>;
+  generateExtractionPlan: (domain: string, html: string) => Promise<void>;
   mountShadowRoot: (doc: Document) => { container: HTMLElement };
   createRegistry: () => FeatureRegistry;
   createSignalCollector: (
@@ -64,6 +66,7 @@ type BootstrapDeps = {
   ) => SignalCollector;
   getSignalReporter: () => SignalReporter;
   getCurrentUrl: () => string;
+  getDocumentHtml: () => string;
 };
 
 const defineContentScriptMock = <T>(config: T): T => config;
@@ -130,6 +133,8 @@ describe('content bootstrap', () => {
     const isDomainMuted = mock(async () => false);
     const getFeatureToggles = mock(async () => toggles);
     const getSubscriptionStatus = mock(async () => subscriptionStatus);
+    const getExtractionPlan = mock(async (_domain: string): Promise<ExtractionPlan | null> => null);
+    const generateExtractionPlan = mock(async (_domain: string, _html: string): Promise<void> => {});
     const mountShadowRoot = mock(() => ({ container }));
 
     const registry = new FeatureRegistry();
@@ -151,17 +156,21 @@ describe('content bootstrap', () => {
     const createSignalCollector = mock(() => collector);
 
     const getCurrentUrl = mock(() => 'https://example.com/path');
+    const getDocumentHtml = mock(() => '<html><body>test</body></html>');
 
     const deps: BootstrapDeps = {
       isDomainWhitelisted,
       isDomainMuted,
       getFeatureToggles,
       getSubscriptionStatus,
+      getExtractionPlan,
+      generateExtractionPlan,
       mountShadowRoot,
       createRegistry,
       createSignalCollector,
       getSignalReporter,
       getCurrentUrl,
+      getDocumentHtml,
       ...overrides,
     };
 
@@ -174,6 +183,8 @@ describe('content bootstrap', () => {
         isDomainMuted,
         getFeatureToggles,
         getSubscriptionStatus,
+        getExtractionPlan,
+        generateExtractionPlan,
         mountShadowRoot,
         createRegistry,
         activateAll,
@@ -181,6 +192,7 @@ describe('content bootstrap', () => {
         createSignalCollector,
         startDwellTracking,
         getCurrentUrl,
+        getDocumentHtml,
         registry,
         collector,
       },
@@ -243,6 +255,7 @@ describe('content bootstrap', () => {
       mocks.container,
       { url: 'https://example.com/path', domain: 'example.com' },
       expectedMergedToggles,
+      undefined,
     );
   });
 
@@ -279,6 +292,7 @@ describe('content bootstrap', () => {
         lastValidated: 0,
         cachedAt: 0,
       }),
+      undefined,
     );
   });
 
@@ -321,6 +335,7 @@ describe('content bootstrap', () => {
         mocks.container,
         { url: 'https://example.com/path', domain: 'example.com' },
         expected,
+        undefined,
       );
     });
 
@@ -339,6 +354,7 @@ describe('content bootstrap', () => {
         mocks.container,
         { url: 'https://example.com/path', domain: 'example.com' },
         expected,
+        undefined,
       );
     });
 
@@ -357,6 +373,7 @@ describe('content bootstrap', () => {
         mocks.container,
         { url: 'https://example.com/path', domain: 'example.com' },
         expected,
+        undefined,
       );
     });
 
@@ -380,6 +397,7 @@ describe('content bootstrap', () => {
         mocks.container,
         { url: 'https://example.com/path', domain: 'example.com' },
         expected,
+        undefined,
       );
     });
 
@@ -398,6 +416,7 @@ describe('content bootstrap', () => {
         mocks.container,
         { url: 'https://example.com/path', domain: 'example.com' },
         expected,
+        undefined,
       );
     });
   });
@@ -478,5 +497,84 @@ describe('content bootstrap', () => {
     expect(sendMessageMock).toHaveBeenCalledWith('getSettings');
     expect(breathingLightCtorMock).toHaveBeenCalledWith('#4A90D9');
     expect(enableBreathingLightMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('extraction plan resolution', () => {
+    const validPlan: ExtractionPlan = {
+      version: 1,
+      domain: 'example.com',
+      selectors: { title: '.title' },
+      transforms: [],
+      contentSelector: 'body',
+      stripSelectors: [],
+      primaryLinkSelector: '.story > a',
+    };
+
+    it('passes resolved plan to activateAll when plan has primaryLinkSelector', async () => {
+      const { deps, mocks } = createDeps({
+        getExtractionPlan: mock(async () => validPlan),
+      });
+
+      await bootstrapContentScript(deps);
+
+      expect(mocks.activateAll).toHaveBeenCalledWith(
+        mocks.container,
+        { url: 'https://example.com/path', domain: 'example.com' },
+        expect.any(Object),
+        validPlan,
+      );
+    });
+
+    it('treats plan without primaryLinkSelector as stale and triggers generation', async () => {
+      const stalePlan: ExtractionPlan = { ...validPlan, primaryLinkSelector: '' };
+      const { deps, mocks } = createDeps({
+        getExtractionPlan: mock(async () => stalePlan),
+      });
+
+      await bootstrapContentScript(deps);
+
+      expect(mocks.generateExtractionPlan).toHaveBeenCalledTimes(1);
+      expect(mocks.activateAll).toHaveBeenCalledWith(
+        mocks.container,
+        { url: 'https://example.com/path', domain: 'example.com' },
+        expect.any(Object),
+        undefined,
+      );
+    });
+
+    it('triggers async generation when no plan exists', async () => {
+      const { deps, mocks } = createDeps({
+        getExtractionPlan: mock(async () => null),
+      });
+
+      await bootstrapContentScript(deps);
+
+      expect(mocks.generateExtractionPlan).toHaveBeenCalledTimes(1);
+      expect(mocks.generateExtractionPlan).toHaveBeenCalledWith(
+        'example.com',
+        '<html><body>test</body></html>',
+      );
+    });
+
+    it('still activates features when plan resolution fails', async () => {
+      const { deps, mocks } = createDeps({
+        getExtractionPlan: mock(async () => { throw new Error('network failure'); }),
+      });
+
+      const result = await bootstrapContentScript(deps);
+
+      expect(result.activated).toBe(true);
+      expect(mocks.activateAll).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not trigger generation when valid plan exists', async () => {
+      const { deps, mocks } = createDeps({
+        getExtractionPlan: mock(async () => validPlan),
+      });
+
+      await bootstrapContentScript(deps);
+
+      expect(mocks.generateExtractionPlan).not.toHaveBeenCalled();
+    });
   });
 });

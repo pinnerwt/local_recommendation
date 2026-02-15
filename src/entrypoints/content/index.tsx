@@ -17,7 +17,7 @@ import {
   type SignalReporter,
 } from '../../infra/recommendation/signal-collector.ts';
 import { mergeTogglesWithEntitlements } from '../../infra/subscription/license.ts';
-import type { FeatureToggles } from '../../infra/messaging/contracts.ts';
+import type { ExtractionPlan, FeatureToggles } from '../../infra/messaging/contracts.ts';
 import type { SubscriptionStatus } from '../../infra/subscription/types.ts';
 
 export interface BootstrapDeps {
@@ -25,6 +25,8 @@ export interface BootstrapDeps {
   isDomainMuted: (domain: string) => Promise<boolean>;
   getFeatureToggles: () => Promise<FeatureToggles>;
   getSubscriptionStatus: () => Promise<SubscriptionStatus>;
+  getExtractionPlan: (domain: string) => Promise<ExtractionPlan | null>;
+  generateExtractionPlan: (domain: string, html: string) => Promise<void>;
   mountShadowRoot: (doc: Document) => { container: HTMLElement };
   createRegistry: () => FeatureRegistry;
   createSignalCollector: (
@@ -33,6 +35,7 @@ export interface BootstrapDeps {
   ) => SignalCollector;
   getSignalReporter: () => SignalReporter;
   getCurrentUrl: () => string;
+  getDocumentHtml: () => string;
 }
 
 export interface BootstrapResult {
@@ -95,6 +98,20 @@ export async function bootstrapContentScript(
     const subscriptionStatus = await deps.getSubscriptionStatus();
     log.debug('subscription status received', { tier: subscriptionStatus.tier });
     const mergedToggles = mergeTogglesWithEntitlements(toggles as FeatureToggles, subscriptionStatus);
+
+    let plan: ExtractionPlan | null = null;
+    try {
+      plan = await deps.getExtractionPlan(domain);
+      if (plan && !plan.primaryLinkSelector) {
+        plan = null;
+      }
+      if (!plan) {
+        void deps.generateExtractionPlan(domain, deps.getDocumentHtml());
+      }
+    } catch (e) {
+      log.error('plan resolution failed', e);
+    }
+
     const registry = deps.createRegistry();
 
     registry.register(predictivePreload);
@@ -108,7 +125,7 @@ export async function bootstrapContentScript(
 
     log.info('activating features', { domain, toggleCount: Object.keys(mergedToggles).length });
     await measureAsync('bootstrap:activateAll', async () => {
-      registry.activateAll(container, { url, domain }, mergedToggles as unknown as Record<string, boolean>);
+      registry.activateAll(container, { url, domain }, mergedToggles as unknown as Record<string, boolean>, plan ?? undefined);
     }, { domain, featureCount: Object.keys(mergedToggles).length });
 
     const reporter = deps.getSignalReporter();
@@ -145,6 +162,13 @@ export default defineContentScript({
         };
       },
       getSubscriptionStatus: async () => sendMessage('getSubscriptionStatus'),
+      getExtractionPlan: async (domain: string) => {
+        const result = await sendMessage('getExtractionPlan', { domain });
+        return result ?? null;
+      },
+      generateExtractionPlan: async (domain: string, html: string) => {
+        await sendMessage('generateExtractionPlan', { domain, html });
+      },
       mountShadowRoot,
       createRegistry: () => new FeatureRegistry(),
       createSignalCollector: (reporter, page) =>
@@ -155,6 +179,7 @@ export default defineContentScript({
         },
       }),
       getCurrentUrl: () => window.location.href,
+      getDocumentHtml: () => document.documentElement.outerHTML,
     });
   },
 });

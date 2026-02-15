@@ -1,6 +1,6 @@
 import type { FeatureModule } from '../../infra/ui/feature-registry.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
-import type { UserSignal } from '../../infra/messaging/contracts.ts';
+import type { ExtractionPlan, UserSignal } from '../../infra/messaging/contracts.ts';
 import { createLogger } from '../../infra/logging/logger.ts';
 import { extractJsonFromLlm } from '../../infra/llm/extract-json.ts';
 import {
@@ -23,6 +23,7 @@ let bubbleElement: HTMLDivElement | null = null;
 let controller: UpNextBubbleController | null = null;
 let predictor: Predictor | null = null;
 let preSummarizer: PreSummarizer | null = null;
+let activePlan: ExtractionPlan | undefined;
 const summaryCache = new Map<string, PreSummary>();
 
 function toDomain(url: string): string {
@@ -34,8 +35,9 @@ function toDomain(url: string): string {
   }
 }
 
-function extractOutgoingLinks(): Array<{ url: string; text: string }> {
-  return [...document.querySelectorAll('a[href]')]
+function extractOutgoingLinks(plan?: ExtractionPlan): Array<{ url: string; text: string }> {
+  const selector = plan?.primaryLinkSelector ?? 'a[href]';
+  return [...document.querySelectorAll(selector)]
     .filter((a): a is HTMLAnchorElement => a instanceof HTMLAnchorElement)
     .map((a) => ({
       url: a.href,
@@ -155,7 +157,7 @@ async function initialize(): Promise<void> {
     const context: PredictionContext = {
       currentUrl: window.location.href,
       currentTitle: document.title,
-      outgoingLinks: extractOutgoingLinks(),
+      outgoingLinks: extractOutgoingLinks(activePlan),
       pageTopics: extractPageTopics(),
     };
 
@@ -185,10 +187,11 @@ async function initialize(): Promise<void> {
 const predictivePreloadModule: FeatureModule = {
   id: 'predictive-preload',
   shouldActivate: () => true,
-  mount: (container) => {
+  mount: (container, plan) => {
     if (bubbleElement) {
       return;
     }
+    activePlan = plan;
 
     controller = createUpNextBubbleController({
       onNavigate: (url) => {
@@ -291,6 +294,7 @@ const predictivePreloadModule: FeatureModule = {
     controller = null;
     predictor = null;
     preSummarizer = null;
+    activePlan = undefined;
     summaryCache.clear();
   },
 };

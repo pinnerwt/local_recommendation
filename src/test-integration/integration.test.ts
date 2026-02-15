@@ -322,6 +322,7 @@ describe('integration flows', () => {
       transforms: [{ field: 'score', op: 'extractNumber' }],
       contentSelector: '.content',
       stripSelectors: [],
+      primaryLinkSelector: 'a',
     };
 
     const interpreted = interpreter.execute(html, plan);

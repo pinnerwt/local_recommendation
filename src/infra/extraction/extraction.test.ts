@@ -200,6 +200,7 @@ describe('ExtractionPlanInterpreter', () => {
       transforms: [{ field: 'score', op: 'extractNumber' }],
       contentSelector: 'div',
       stripSelectors: [],
+      primaryLinkSelector: 'a',
     };
 
     const result = interpreter.execute(html, plan);
@@ -217,6 +218,7 @@ describe('ExtractionPlanInterpreter', () => {
       transforms: [{ field: 'name', op: 'extractText' }],
       contentSelector: 'div',
       stripSelectors: [],
+      primaryLinkSelector: 'a',
     };
 
     const result = interpreter.execute(html, plan);
@@ -232,6 +234,7 @@ describe('ExtractionPlanInterpreter', () => {
       transforms: [{ field: 'desc', op: 'trim' }],
       contentSelector: 'div',
       stripSelectors: [],
+      primaryLinkSelector: 'a',
     };
 
     const result = interpreter.execute(html, plan);
@@ -247,6 +250,7 @@ describe('ExtractionPlanInterpreter', () => {
       transforms: [],
       contentSelector: 'div',
       stripSelectors: ['.ads'],
+      primaryLinkSelector: 'a',
     };
 
     const result = interpreter.execute(html, plan);
@@ -264,6 +268,7 @@ describe('ExtractionPlanInterpreter', () => {
       transforms: [],
       contentSelector: '.missing-content',
       stripSelectors: [],
+      primaryLinkSelector: 'a',
     };
 
     const result = interpreter.execute(html, plan);
@@ -286,6 +291,7 @@ describe('ExtractionPlanGenerator', () => {
     transforms: [{ field: 'score', op: 'extractNumber' }],
     contentSelector: '.comment-tree',
     stripSelectors: ['.reply-link'],
+    primaryLinkSelector: '.titleline > a',
   };
 
   beforeEach(() => {
@@ -339,6 +345,55 @@ describe('ExtractionPlanGenerator', () => {
     generator = new ExtractionPlanGenerator(deps);
 
     await expect(generator.generate('example.com', '<html>...</html>')).rejects.toThrow('Invalid extraction plan');
+  });
+
+  it('rejects plan missing primaryLinkSelector', async () => {
+    const planWithout = {
+      version: 1,
+      domain: 'example.com',
+      selectors: { title: 'h1' },
+      transforms: [],
+      contentSelector: 'article',
+      stripSelectors: [],
+    };
+    mockLlmCall = mock(async () => JSON.stringify(planWithout));
+    const deps: PlanGeneratorDeps = {
+      llmCall: mockLlmCall,
+      cacheGet: mockCacheGet,
+      cachePut: mockCachePut,
+    };
+    generator = new ExtractionPlanGenerator(deps);
+
+    await expect(generator.generate('example.com', '<html>...</html>')).rejects.toThrow('primaryLinkSelector');
+  });
+
+  it('rejects plan with empty primaryLinkSelector', async () => {
+    const planEmpty = {
+      version: 1,
+      domain: 'example.com',
+      selectors: { title: 'h1' },
+      transforms: [],
+      contentSelector: 'article',
+      stripSelectors: [],
+      primaryLinkSelector: '  ',
+    };
+    mockLlmCall = mock(async () => JSON.stringify(planEmpty));
+    const deps: PlanGeneratorDeps = {
+      llmCall: mockLlmCall,
+      cacheGet: mockCacheGet,
+      cachePut: mockCachePut,
+    };
+    generator = new ExtractionPlanGenerator(deps);
+
+    await expect(generator.generate('example.com', '<html>...</html>')).rejects.toThrow('primaryLinkSelector');
+  });
+
+  it('prompt includes primaryLinkSelector in schema description', async () => {
+    await generator.generate('news.ycombinator.com', '<html><body>test</body></html>');
+    const promptArg = mockLlmCall.mock.calls[0]?.[0] as string;
+    expect(promptArg).toContain('primaryLinkSelector');
+    expect(promptArg).toContain('primary content links');
+    expect(promptArg).toContain('Do NOT target navigation');
   });
 
   it('handles LLM returning non-JSON gracefully', async () => {

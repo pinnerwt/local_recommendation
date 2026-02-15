@@ -176,7 +176,7 @@ describe('FeatureRegistry', () => {
     registry.register(feature);
     registry.activateAll(container, defaultContext);
 
-    expect(feature.mount).toHaveBeenCalledWith(container);
+    expect(feature.mount).toHaveBeenCalledWith(container, undefined);
   });
 
   it('passes page context to shouldActivate', () => {
