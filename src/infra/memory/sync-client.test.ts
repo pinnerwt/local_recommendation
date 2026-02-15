@@ -177,10 +177,160 @@ describe('runSync pull', () => {
   });
 });
 
+describe('runSync pull - conflict resolution', () => {
+  it('keeps local history when local updatedAt is newer (LWW)', async () => {
+    const now = Date.now();
+    await put('history', {
+      url: 'https://conflict.com',
+      title: 'Local Version',
+      domain: 'conflict.com',
+      topics: ['local'],
+      dwellMs: 9000,
+      scrollDepth: 90,
+      visitCount: 5,
+      lastVisit: now,
+      updatedAt: now + 1000,
+    });
+
+    const client = createSyncClient(
+      makeDeps({
+        pull: async () => ({
+          ok: true,
+          data: {
+            history: [
+              {
+                url: 'https://conflict.com',
+                title: 'Remote Version',
+                domain: 'conflict.com',
+                topics: ['remote'],
+                dwellMs: 3000,
+                scrollDepth: 30,
+                visitCount: 2,
+                lastVisit: now,
+                updatedAt: now,
+              },
+            ],
+            feedback: [],
+            embeddings: [],
+          },
+        }),
+      }),
+    );
+
+    await client.runSync(0);
+
+    const history = await getAll('history');
+    expect(history).toHaveLength(1);
+    expect(history[0]!.title).toBe('Local Version');
+  });
+
+  it('overwrites local history when remote updatedAt is newer (LWW)', async () => {
+    const now = Date.now();
+    await put('history', {
+      url: 'https://conflict.com',
+      title: 'Local Version',
+      domain: 'conflict.com',
+      topics: ['local'],
+      dwellMs: 3000,
+      scrollDepth: 30,
+      visitCount: 2,
+      lastVisit: now,
+      updatedAt: now,
+    });
+
+    const client = createSyncClient(
+      makeDeps({
+        pull: async () => ({
+          ok: true,
+          data: {
+            history: [
+              {
+                url: 'https://conflict.com',
+                title: 'Remote Version',
+                domain: 'conflict.com',
+                topics: ['remote'],
+                dwellMs: 9000,
+                scrollDepth: 90,
+                visitCount: 5,
+                lastVisit: now,
+                updatedAt: now + 1000,
+              },
+            ],
+            feedback: [],
+            embeddings: [],
+          },
+        }),
+      }),
+    );
+
+    await client.runSync(0);
+
+    const history = await getAll('history');
+    expect(history).toHaveLength(1);
+    expect(history[0]!.title).toBe('Remote Version');
+  });
+});
+
+describe('runSync error handling', () => {
+  it('sets error state when push fails', async () => {
+    const now = Date.now();
+    await put('history', {
+      url: 'https://fail.com',
+      title: 'Fail',
+      domain: 'fail.com',
+      topics: ['test'],
+      dwellMs: 1000,
+      scrollDepth: 50,
+      visitCount: 1,
+      lastVisit: now,
+      updatedAt: now,
+    });
+
+    const client = createSyncClient(
+      makeDeps({
+        push: async () => {
+          throw new Error('Network error');
+        },
+      }),
+    );
+
+    await expect(client.runSync(0)).rejects.toThrow('Network error');
+
+    const status = client.getSyncStatus();
+    expect(status.state).toBe('error');
+    expect(status.lastError).toBe('Network error');
+  });
+
+  it('sets error state when pull fails', async () => {
+    const client = createSyncClient(
+      makeDeps({
+        pull: async () => {
+          throw new Error('Server error');
+        },
+      }),
+    );
+
+    await expect(client.runSync(0)).rejects.toThrow('Server error');
+
+    const status = client.getSyncStatus();
+    expect(status.state).toBe('error');
+    expect(status.lastError).toBe('Server error');
+  });
+});
+
 describe('getSyncStatus', () => {
   it('returns idle status initially', () => {
     const client = createSyncClient(makeDeps());
     const status = client.getSyncStatus();
     expect(status.state).toBe('idle');
+  });
+
+  it('returns success state after successful sync', async () => {
+    const client = createSyncClient(makeDeps());
+    await client.runSync(0);
+    const status = client.getSyncStatus();
+    expect(status.state).toBe('idle');
+    expect(status.lastSyncTime).toBeGreaterThan(0);
+    expect(status.pendingChanges).toBe(0);
   });
 });

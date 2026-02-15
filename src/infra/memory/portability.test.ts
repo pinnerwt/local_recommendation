@@ -22,6 +22,8 @@ describe('exportAllData', () => {
 
     expect(exported._meta).toBeDefined();
     expect(exported._meta.version).toBe(1);
+    expect(exported._meta.schemaVersion).toBe(1);
+    expect(typeof exported._meta.exportedAt).toBe('string');
     expect(exported._meta.counts.signals).toBe(1);
     expect(exported._meta.counts.history).toBe(1);
     expect(exported.signals).toHaveLength(1);
@@ -39,7 +41,7 @@ describe('exportAllData', () => {
 describe('importData', () => {
   it('imports selected stores only', async () => {
     const data: ExportedData = {
-      _meta: { version: 1, exportedAt: Date.now(), counts: { signals: 1, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0 } },
+      _meta: { version: 1, schemaVersion: 1, exportedAt: new Date().toISOString(), counts: { signals: 1, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0 } },
       signals: [{ type: 'dwell', url: 'https://a.com', domain: 'a.com', value: 5000, timestamp: Date.now() }],
       history: [{ url: 'https://a.com', title: 'A', domain: 'a.com', topics: ['tech'], dwellMs: 5000, scrollDepth: 80, visitCount: 1, lastVisit: Date.now(), updatedAt: Date.now() }],
       pageSummaries: [],
@@ -59,7 +61,7 @@ describe('importData', () => {
     await put('history', { url: 'https://a.com', title: 'Old', domain: 'a.com', topics: ['tech'], dwellMs: 3000, scrollDepth: 50, visitCount: 1, lastVisit: now - 1000, updatedAt: now - 1000 });
 
     const data: ExportedData = {
-      _meta: { version: 1, exportedAt: now, counts: { signals: 0, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0 } },
+      _meta: { version: 1, schemaVersion: 1, exportedAt: new Date(now).toISOString(), counts: { signals: 0, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0 } },
       signals: [],
       history: [{ url: 'https://a.com', title: 'New', domain: 'a.com', topics: ['tech'], dwellMs: 5000, scrollDepth: 80, visitCount: 2, lastVisit: now, updatedAt: now }],
       pageSummaries: [],

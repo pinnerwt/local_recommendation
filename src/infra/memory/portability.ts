@@ -8,11 +8,12 @@ import type {
   EmbeddingRecord,
   StoreName,
 } from './stores.ts';
-import { STORE_NAMES } from './stores.ts';
+import { STORE_NAMES, DB_VERSION } from './stores.ts';
 
 export interface ExportMeta {
   version: number;
-  exportedAt: number;
+  schemaVersion: number;
+  exportedAt: string;
   counts: Record<StoreName, number>;
 }
 
@@ -37,7 +38,8 @@ export async function exportAllData(): Promise<ExportedData> {
   return {
     _meta: {
       version: 1,
-      exportedAt: Date.now(),
+      schemaVersion: DB_VERSION,
+      exportedAt: new Date().toISOString(),
       counts: {
         signals: signals.length,
         history: history.length,
