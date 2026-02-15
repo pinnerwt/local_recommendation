@@ -18,6 +18,7 @@ import { createLogger } from '../../infra/logging/logger.ts';
 import { openDatabase } from '../../infra/memory/db.ts';
 import { migrateFromChromeStorage } from '../../infra/memory/migration.ts';
 import { runCleanup } from '../../infra/memory/lifecycle.ts';
+import { executeSyncCycle } from './sync-runner.ts';
 
 const log = createLogger('bg:alarms');
 
@@ -93,10 +94,24 @@ export default defineBackground(() => {
       if (alarm.name === 'license-refresh') {
         await sendMessage('refreshLicense');
       } else if (alarm.name === 'job:memory-cleanup') {
-        await runCleanup();
-        log.info('memory cleanup completed');
+        let offscreenActive = false;
+        try {
+          const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT' as chrome.runtime.ContextType] });
+          offscreenActive = contexts.length > 0;
+        } catch { offscreenActive = false; }
+        if (offscreenActive) {
+          log.info('cleanup deferred: recommendation pipeline active');
+        } else {
+          await runCleanup();
+          log.info('memory cleanup completed');
+        }
       } else if (alarm.name === 'job:memory-sync') {
-        log.info('sync alarm triggered');
+        const status = await getSubscriptionStatus();
+        if (status.tier === 'free') {
+          log.info('sync skipped: free tier');
+        } else {
+          await executeSyncCycle(log);
+        }
       }
     } catch (e) {
       log.error('alarm handler failed', e);

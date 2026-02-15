@@ -62,6 +62,7 @@ import {
   type ExportedData as ExportedDataType,
 } from '../../infra/memory/portability.ts';
 import type { StoreName } from '../../infra/memory/stores.ts';
+import { executeSyncCycle } from './sync-runner.ts';
 import {
   isLicenseCacheValid,
   shouldRefreshLicense,
@@ -782,7 +783,12 @@ export function registerMessageHandlers(
   });
 
   register('triggerSync', async () => {
-    log.info('manual sync triggered');
+    const status = await getSubscriptionStatus();
+    if (status.tier === 'free') {
+      log.info('sync skipped: free tier');
+      return;
+    }
+    await executeSyncCycle(log);
   });
 
   register('getSyncMetadata', async () => {
