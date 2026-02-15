@@ -9,3 +9,4 @@ landing_page/.next/
 landing_page/out/
 *.png
 !public/icons/*.png
+chrome-data/
