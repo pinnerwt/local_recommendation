@@ -1,4 +1,4 @@
-import { getAll, clear, bulkPut, count } from './db.ts';
+import { getAll, get, clear, bulkPut, put, count } from './db.ts';
 import type {
   SignalRecord,
   HistoryRecord,
@@ -9,10 +9,21 @@ import type {
   StoreName,
 } from './stores.ts';
 import { STORE_NAMES, DB_VERSION } from './stores.ts';
+import {
+  userSignals,
+  recommendationHistory,
+  userEmbedding,
+  feedbackScores,
+  syncMetadata,
+  domainWhitelist,
+  domainBlacklist,
+  featureToggles,
+} from '../storage/settings.ts';
 
 export interface ExportMeta {
   version: number;
   schemaVersion: number;
+  extensionVersion: string;
   exportedAt: string;
   counts: Record<StoreName, number>;
 }
@@ -25,6 +36,15 @@ export interface ExportedData {
   temporalPatterns: TemporalPatternRecord[];
   feedback: FeedbackRecord[];
   embeddings: EmbeddingRecord[];
+  chromeStorage?: Record<string, unknown>;
+}
+
+function getExtensionVersion(): string {
+  try {
+    return chrome.runtime.getManifest().version ?? '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
 }
 
 export async function exportAllData(): Promise<ExportedData> {
@@ -35,10 +55,18 @@ export async function exportAllData(): Promise<ExportedData> {
   const feedback = await getAll('feedback');
   const embeddings = await getAll('embeddings');
 
+  const chromeStorage: Record<string, unknown> = {};
+  try {
+    chromeStorage.whitelistedDomains = await domainWhitelist.getValue();
+    chromeStorage.blacklistedDomains = await domainBlacklist.getValue();
+    chromeStorage.featureToggles = await featureToggles.getValue();
+  } catch {}
+
   return {
     _meta: {
       version: 1,
       schemaVersion: DB_VERSION,
+      extensionVersion: getExtensionVersion(),
       exportedAt: new Date().toISOString(),
       counts: {
         signals: signals.length,
@@ -55,6 +83,7 @@ export async function exportAllData(): Promise<ExportedData> {
     temporalPatterns,
     feedback,
     embeddings,
+    chromeStorage,
   };
 }
 
@@ -76,7 +105,12 @@ export async function importData(
         await bulkPut('signals', records as SignalRecord[]);
         break;
       case 'history':
-        await bulkPut('history', records as HistoryRecord[]);
+        for (const record of records as HistoryRecord[]) {
+          const existing = await get('history', record.url);
+          if (!existing || record.lastVisit > existing.lastVisit) {
+            await put('history', record);
+          }
+        }
         break;
       case 'pageSummaries':
         await bulkPut('pageSummaries', records as PageSummaryRecord[]);
@@ -88,7 +122,23 @@ export async function importData(
         await bulkPut('feedback', records as FeedbackRecord[]);
         break;
       case 'embeddings':
-        await bulkPut('embeddings', records as EmbeddingRecord[]);
+        for (const record of records as EmbeddingRecord[]) {
+          const version = record.version ?? 0;
+          const existing = version ? await get('embeddings', version) : undefined;
+          if (existing) {
+            const mergedVector: Record<string, number> = { ...existing.vector };
+            for (const [topic, weight] of Object.entries(record.vector)) {
+              mergedVector[topic] = ((mergedVector[topic] ?? 0) + weight) / 2;
+            }
+            await put('embeddings', {
+              ...record,
+              vector: mergedVector,
+              signalCount: (existing.signalCount ?? 0) + (record.signalCount ?? 0),
+            });
+          } else {
+            await put('embeddings', record);
+          }
+        }
         break;
     }
   }
@@ -102,8 +152,26 @@ export async function deleteAllData(
     await clear(storeName);
   }
 
-  if (includeCloud && deleteRemote) {
-    await deleteRemote();
+  try {
+    await userSignals.setValue([]);
+    await recommendationHistory.setValue([]);
+    await userEmbedding.setValue(undefined);
+    await feedbackScores.setValue({});
+  } catch {}
+
+  if (includeCloud) {
+    if (deleteRemote) {
+      await deleteRemote();
+    }
+    try {
+      await syncMetadata.setValue({
+        lastSyncTimestamp: 0,
+        lastPullTimestamp: 0,
+        lastSyncStatus: 'never',
+        lastSyncError: null,
+        pendingChanges: 0,
+      });
+    } catch {}
   }
 }
 

@@ -177,6 +177,94 @@ describe('runSync pull', () => {
   });
 });
 
+describe('runSync pull - merge strategies', () => {
+  it('averages embedding vectors and sums signalCount on pull merge', async () => {
+    await put('embeddings', {
+      version: 1,
+      vector: { tech: 0.8, science: 0.4 },
+      createdAt: Date.now(),
+      signalCount: 10,
+      updatedAt: Date.now(),
+    });
+
+    const client = createSyncClient(
+      makeDeps({
+        pull: async () => ({
+          ok: true,
+          data: {
+            history: [],
+            feedback: [],
+            embeddings: [
+              {
+                version: 1,
+                vector: { tech: 0.6, art: 0.3 },
+                createdAt: Date.now(),
+                signalCount: 5,
+                updatedAt: Date.now(),
+              },
+            ],
+          },
+        }),
+      }),
+    );
+
+    await client.runSync(0);
+
+    const embeddings = await getAll('embeddings');
+    expect(embeddings).toHaveLength(1);
+    expect(embeddings[0]!.vector.tech).toBe(0.7);
+    expect(embeddings[0]!.vector.science).toBe(0.4);
+    expect(embeddings[0]!.vector.art).toBe(0.15);
+    expect(embeddings[0]!.signalCount).toBe(15);
+  });
+
+  it('deduplicates feedback records during pull merge', async () => {
+    const now = Date.now();
+    await put('feedback', {
+      type: 'positive' as const,
+      topics: ['tech'],
+      url: 'https://a.com',
+      timestamp: now,
+      updatedAt: now,
+    });
+
+    const client = createSyncClient(
+      makeDeps({
+        pull: async () => ({
+          ok: true,
+          data: {
+            history: [],
+            feedback: [
+              {
+                type: 'positive' as const,
+                topics: ['tech'],
+                url: 'https://a.com',
+                timestamp: now,
+                updatedAt: now,
+              },
+              {
+                type: 'negative' as const,
+                topics: ['sports'],
+                url: 'https://b.com',
+                timestamp: now + 1,
+                updatedAt: now + 1,
+              },
+            ],
+            embeddings: [],
+          },
+        }),
+      }),
+    );
+
+    await client.runSync(0);
+
+    const feedback = await getAll('feedback');
+    expect(feedback).toHaveLength(2);
+    const urls = feedback.map((f) => f.url).sort();
+    expect(urls).toEqual(['https://a.com', 'https://b.com']);
+  });
+});
+
 describe('runSync pull - conflict resolution', () => {
   it('keeps local history when local updatedAt is newer (LWW)', async () => {
     const now = Date.now();

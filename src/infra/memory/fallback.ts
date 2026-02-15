@@ -1,5 +1,8 @@
 import { put as dbPut, bulkPut as dbBulkPut } from './db.ts';
 import type { MemoryDBSchema, StoreName } from './stores.ts';
+import { createLogger } from '../logging/logger.ts';
+
+const log = createLogger('memory:fallback');
 
 export type StorageMode = 'indexeddb' | 'memory-buffer' | 'chrome-storage';
 
@@ -105,11 +108,13 @@ export function resetFallback(): void {
 function addToBuffer(storeName: StoreName, record: MemoryDBSchema[StoreName]['value']): void {
   buffer.push({ storeName, record });
   if (buffer.length > BUFFER_LIMIT) {
+    log.warn('buffer overflow, dropping oldest records', { dropped: buffer.length - BUFFER_LIMIT });
     buffer.splice(0, buffer.length - BUFFER_LIMIT);
   }
 }
 
 function enterFallbackMode(): void {
+  log.warn('entering fallback mode', { mode: 'memory-buffer' });
   storageMode = 'memory-buffer';
   scheduleFlush();
 }

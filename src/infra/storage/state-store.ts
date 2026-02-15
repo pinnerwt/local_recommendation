@@ -41,12 +41,17 @@ import type { TopicVector } from '../recommendation/user-embedding.ts';
 import { getAll, clear, bulkPut, count } from '../memory/db.ts';
 import { safePut } from '../memory/fallback.ts';
 import { query } from '../memory/query.ts';
-import type { SignalRecord, HistoryRecord, EmbeddingRecord, FeedbackRecord } from '../memory/stores.ts';
+import type { SignalRecord, HistoryRecord, EmbeddingRecord, FeedbackRecord, TemporalPatternRecord } from '../memory/stores.ts';
 
 async function incrementSyncPendingChanges(n: number): Promise<void> {
   try {
     const meta = await syncMetadata.getValue();
-    await syncMetadata.setValue({ ...meta, pendingChanges: meta.pendingChanges + n });
+    const newCount = meta.pendingChanges + n;
+    await syncMetadata.setValue({ ...meta, pendingChanges: newCount });
+    if (newCount >= 50) {
+      const { sendMessage } = await import('../messaging/contracts.ts');
+      await sendMessage('triggerSync', undefined);
+    }
   } catch {}
 }
 
@@ -351,6 +356,17 @@ export async function setFeedbackScores(scores: Record<string, number>): Promise
 
 export async function queryFeedbackByTimeRange(from: number, to: number): Promise<FeedbackRecord[]> {
   return query('feedback').byIndex('by-timestamp').range(from, to).execute();
+}
+
+export async function setTemporalPatterns(patterns: TemporalPatternRecord[]): Promise<void> {
+  await clear('temporalPatterns');
+  if (patterns.length > 0) {
+    await bulkPut('temporalPatterns', patterns);
+  }
+}
+
+export async function getTemporalPatterns(): Promise<TemporalPatternRecord[]> {
+  return getAll('temporalPatterns');
 }
 
 function historyRecordToEntry(record: HistoryRecord): HistoryEntry {

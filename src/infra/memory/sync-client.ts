@@ -1,4 +1,4 @@
-import { getAll, put, bulkPut } from './db.ts';
+import { getAll, get, put, bulkPut } from './db.ts';
 import { query } from './query.ts';
 import type { HistoryRecord, FeedbackRecord, EmbeddingRecord } from './stores.ts';
 
@@ -121,12 +121,36 @@ async function mergePulledData(data: PullResponse): Promise<void> {
   }
 
   if (data.feedback.length > 0) {
-    await bulkPut('feedback', data.feedback);
+    for (const record of data.feedback) {
+      const matches = await query('feedback')
+        .byIndex('by-timestamp')
+        .equals(record.timestamp)
+        .execute();
+      const isDuplicate = matches.some(
+        (m) => m.url === record.url && m.type === record.type,
+      );
+      if (!isDuplicate) {
+        await put('feedback', record);
+      }
+    }
   }
 
   if (data.embeddings.length > 0) {
     for (const record of data.embeddings) {
-      await put('embeddings', record);
+      const existing = record.version ? await get('embeddings', record.version) : undefined;
+      if (existing) {
+        const mergedVector: Record<string, number> = { ...existing.vector };
+        for (const [topic, weight] of Object.entries(record.vector)) {
+          mergedVector[topic] = ((mergedVector[topic] ?? 0) + weight) / 2;
+        }
+        await put('embeddings', {
+          ...record,
+          vector: mergedVector,
+          signalCount: (existing.signalCount ?? 0) + (record.signalCount ?? 0),
+        });
+      } else {
+        await put('embeddings', record);
+      }
     }
   }
 }

@@ -24,6 +24,7 @@ describe('exportAllData', () => {
     expect(exported._meta.version).toBe(1);
     expect(exported._meta.schemaVersion).toBe(1);
     expect(typeof exported._meta.exportedAt).toBe('string');
+    expect(exported._meta.extensionVersion).toBe('0.0.0');
     expect(exported._meta.counts.signals).toBe(1);
     expect(exported._meta.counts.history).toBe(1);
     expect(exported.signals).toHaveLength(1);
@@ -41,7 +42,7 @@ describe('exportAllData', () => {
 describe('importData', () => {
   it('imports selected stores only', async () => {
     const data: ExportedData = {
-      _meta: { version: 1, schemaVersion: 1, exportedAt: new Date().toISOString(), counts: { signals: 1, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0 } },
+      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 1, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0 } },
       signals: [{ type: 'dwell', url: 'https://a.com', domain: 'a.com', value: 5000, timestamp: Date.now() }],
       history: [{ url: 'https://a.com', title: 'A', domain: 'a.com', topics: ['tech'], dwellMs: 5000, scrollDepth: 80, visitCount: 1, lastVisit: Date.now(), updatedAt: Date.now() }],
       pageSummaries: [],
@@ -56,12 +57,12 @@ describe('importData', () => {
     expect(await count('history')).toBe(0);
   });
 
-  it('merges history by upserting on url', async () => {
+  it('merges history by upserting on url when imported is newer', async () => {
     const now = Date.now();
     await put('history', { url: 'https://a.com', title: 'Old', domain: 'a.com', topics: ['tech'], dwellMs: 3000, scrollDepth: 50, visitCount: 1, lastVisit: now - 1000, updatedAt: now - 1000 });
 
     const data: ExportedData = {
-      _meta: { version: 1, schemaVersion: 1, exportedAt: new Date(now).toISOString(), counts: { signals: 0, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0 } },
+      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date(now).toISOString(), counts: { signals: 0, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0 } },
       signals: [],
       history: [{ url: 'https://a.com', title: 'New', domain: 'a.com', topics: ['tech'], dwellMs: 5000, scrollDepth: 80, visitCount: 2, lastVisit: now, updatedAt: now }],
       pageSummaries: [],
@@ -75,6 +76,49 @@ describe('importData', () => {
     expect(await count('history')).toBe(1);
     const all = await getAll('history');
     expect(all[0]!.title).toBe('New');
+  });
+
+  it('keeps local history when local lastVisit is newer', async () => {
+    const now = Date.now();
+    await put('history', { url: 'https://a.com', title: 'Local', domain: 'a.com', topics: ['tech'], dwellMs: 5000, scrollDepth: 80, visitCount: 2, lastVisit: now + 1000, updatedAt: now + 1000 });
+
+    const data: ExportedData = {
+      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date(now).toISOString(), counts: { signals: 0, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0 } },
+      signals: [],
+      history: [{ url: 'https://a.com', title: 'Imported', domain: 'a.com', topics: ['tech'], dwellMs: 3000, scrollDepth: 50, visitCount: 1, lastVisit: now, updatedAt: now }],
+      pageSummaries: [],
+      temporalPatterns: [],
+      feedback: [],
+      embeddings: [],
+    };
+
+    await importData(data, ['history']);
+
+    const all = await getAll('history');
+    expect(all[0]!.title).toBe('Local');
+  });
+
+  it('merges embeddings by averaging vectors and summing signalCount', async () => {
+    await put('embeddings', { version: 1, vector: { tech: 0.8, science: 0.4 }, createdAt: Date.now(), signalCount: 10, updatedAt: Date.now() });
+
+    const data: ExportedData = {
+      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 0, history: 0, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 1 } },
+      signals: [],
+      history: [],
+      pageSummaries: [],
+      temporalPatterns: [],
+      feedback: [],
+      embeddings: [{ version: 1, vector: { tech: 0.6, art: 0.3 }, createdAt: Date.now(), signalCount: 5, updatedAt: Date.now() }],
+    };
+
+    await importData(data, ['embeddings']);
+
+    const all = await getAll('embeddings');
+    expect(all).toHaveLength(1);
+    expect(all[0]!.vector.tech).toBe(0.7);
+    expect(all[0]!.vector.science).toBe(0.4);
+    expect(all[0]!.vector.art).toBe(0.15);
+    expect(all[0]!.signalCount).toBe(15);
   });
 
   it('rejects invalid format', async () => {
@@ -102,5 +146,14 @@ describe('deleteAllData', () => {
     });
 
     expect(remoteCalled).toBe(true);
+  });
+
+  it('clears chrome.storage items on delete', async () => {
+    const now = Date.now();
+    await put('signals', { type: 'dwell', url: 'https://a.com', domain: 'a.com', value: 5000, timestamp: now });
+
+    await deleteAllData(false);
+
+    expect(await count('signals')).toBe(0);
   });
 });

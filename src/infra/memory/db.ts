@@ -5,14 +5,18 @@ import {
   type MemoryDBSchema,
   type StoreName,
 } from './stores.ts';
+import { createLogger } from '../logging/logger.ts';
+
+const log = createLogger('memory:db');
 
 let dbInstance: IDBPDatabase<MemoryDBSchema> | null = null;
 
 export async function openDatabase(): Promise<IDBPDatabase<MemoryDBSchema>> {
   if (dbInstance) return dbInstance;
 
-  dbInstance = await openDB<MemoryDBSchema>(DB_NAME, DB_VERSION, {
-    upgrade(db) {
+  try {
+    dbInstance = await openDB<MemoryDBSchema>(DB_NAME, DB_VERSION, {
+      upgrade(db) {
       if (!db.objectStoreNames.contains('signals')) {
         const signals = db.createObjectStore('signals', {
           keyPath: 'id',
@@ -65,6 +69,10 @@ export async function openDatabase(): Promise<IDBPDatabase<MemoryDBSchema>> {
       }
     },
   });
+  } catch (err) {
+    log.error('database initialization failed', err);
+    throw err;
+  }
 
   return dbInstance;
 }

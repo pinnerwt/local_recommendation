@@ -1,5 +1,8 @@
 import { openDatabase } from './db.ts';
 import type { MemoryDBSchema, StoreName } from './stores.ts';
+import { createLogger } from '../logging/logger.ts';
+
+const log = createLogger('memory:query');
 
 type IndexNames<S extends StoreName> = string & keyof MemoryDBSchema[S]['indexes'];
 

@@ -11,6 +11,7 @@ import {
   getTrendingContent,
   isDomainMuted,
   getSubscriptionStatus,
+  setTemporalPatterns,
 } from '../../infra/storage/state-store.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
 import { shouldRefreshLicense } from '../../infra/subscription/license.ts';
@@ -202,6 +203,17 @@ export default defineBackground(() => {
       domain: entry.domain,
     }));
     const patterns = detector.detect(events);
+
+    if (patterns.length > 0) {
+      const now = Date.now();
+      await setTemporalPatterns(patterns.map((p) => ({
+        timeSlot: p.timeSlot,
+        days: p.days,
+        topics: p.topics,
+        confidence: p.confidence,
+        detectedAt: now,
+      })));
+    }
 
     for (const pattern of patterns) {
       const firstDomain = history.find((entry) =>

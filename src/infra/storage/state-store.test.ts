@@ -18,6 +18,8 @@ import {
   queryRecentHistory,
   getLatestEmbedding,
   queryFeedbackByTimeRange,
+  setTemporalPatterns,
+  getTemporalPatterns,
 } from './state-store.ts';
 import { llmHistory, performanceMetrics } from './settings.ts';
 import { closeDatabase, resetDatabaseInstance } from '../memory/db.ts';
@@ -370,5 +372,47 @@ describe('appendPerformanceMetric', () => {
     expect(metrics).toHaveLength(200);
     expect(metrics[0]!.timestamp).toBe(1);
     expect(metrics[199]!.timestamp).toBe(999);
+  });
+});
+
+describe('setTemporalPatterns / getTemporalPatterns', () => {
+  beforeEach(() => {
+    closeDatabase();
+    resetDatabaseInstance();
+    resetFallback();
+    globalThis.indexedDB = new IDBFactory();
+  });
+
+  it('stores and retrieves temporal patterns', async () => {
+    const now = Date.now();
+    const patterns = [
+      { timeSlot: 'morning', days: ['Mon', 'Wed'], topics: ['tech'], confidence: 0.85, detectedAt: now },
+      { timeSlot: 'evening', days: ['Fri'], topics: ['news'], confidence: 0.72, detectedAt: now },
+    ];
+
+    await setTemporalPatterns(patterns);
+
+    const result = await getTemporalPatterns();
+    expect(result).toHaveLength(2);
+    expect(result.map((p) => p.timeSlot).sort()).toEqual(['evening', 'morning']);
+  });
+
+  it('replaces existing patterns on set', async () => {
+    const now = Date.now();
+    await setTemporalPatterns([
+      { timeSlot: 'morning', days: ['Mon'], topics: ['tech'], confidence: 0.9, detectedAt: now },
+    ]);
+    await setTemporalPatterns([
+      { timeSlot: 'afternoon', days: ['Tue'], topics: ['sports'], confidence: 0.6, detectedAt: now },
+    ]);
+
+    const result = await getTemporalPatterns();
+    expect(result).toHaveLength(1);
+    expect(result[0]!.timeSlot).toBe('afternoon');
+  });
+
+  it('returns empty array when no patterns exist', async () => {
+    const result = await getTemporalPatterns();
+    expect(result).toHaveLength(0);
   });
 });
