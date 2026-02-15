@@ -1,6 +1,7 @@
 import type { FeatureModule } from '../../infra/ui/feature-registry.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
 import { createLogger } from '../../infra/logging/logger.ts';
+import { extractJsonFromLlm } from '../../infra/llm/extract-json.ts';
 import { LiveThread } from './live-thread.ts';
 import { detectSearchQuery } from './query-detector.ts';
 import { summarizeQuery, type SummarizerDeps } from './summarizer.ts';
@@ -99,7 +100,7 @@ const webSummariesModule: FeatureModule = {
         });
 
          try {
-           return JSON.parse(response);
+           return JSON.parse(extractJsonFromLlm(response));
          } catch (e) {
            log.error('summarization response parsing failed', e);
            return { bullets: [], sources: [] };

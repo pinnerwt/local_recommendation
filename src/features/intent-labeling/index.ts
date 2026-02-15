@@ -3,6 +3,7 @@ import { sendMessage } from '../../infra/messaging/rpc.ts';
 import { getBadgeColor, getBadgeTooltip, type BadgeColor } from './badge-logic.ts';
 import { detectLinkHeavyPage } from './page-detector.ts';
 import { scoreLinks, type ScoringDeps } from './scoring.ts';
+import { extractJsonFromLlm } from '../../infra/llm/extract-json.ts';
 
 const INTENT_BADGE_ATTR = 'data-intent-badge';
 
@@ -101,7 +102,7 @@ async function batchScore(
     featureId: 'intent-labeling',
   });
 
-  const parsed = JSON.parse(response) as unknown;
+  const parsed = JSON.parse(extractJsonFromLlm(response)) as unknown;
   if (!Array.isArray(parsed)) {
     return [];
   }

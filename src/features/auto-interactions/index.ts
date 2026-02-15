@@ -1,6 +1,7 @@
 import type { FeatureModule } from '../../infra/ui/feature-registry.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
 import { createLogger } from '../../infra/logging/logger.ts';
+import { extractJsonFromLlm } from '../../infra/llm/extract-json.ts';
 import { detectCommentInputs } from './reply-detector.ts';
 import { ToneProfiler, type ToneProfile } from './tone-profiler.ts';
 import { ReplyGenerator } from './reply-generator.ts';
@@ -64,7 +65,7 @@ const autoInteractionsModule: FeatureModule = {
           featureId: 'auto-interactions',
         });
          try {
-           return JSON.parse(response) as ToneProfile;
+           return JSON.parse(extractJsonFromLlm(response)) as ToneProfile;
          } catch (e) {
            log.error('tone analysis failed', e);
            return {

@@ -2,6 +2,7 @@ import type { FeatureModule } from '../../infra/ui/feature-registry.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
 import type { UserSignal } from '../../infra/messaging/contracts.ts';
 import { createLogger } from '../../infra/logging/logger.ts';
+import { extractJsonFromLlm } from '../../infra/llm/extract-json.ts';
 import {
   Predictor,
   type PredictionContext,
@@ -231,7 +232,7 @@ const predictivePreloadModule: FeatureModule = {
         });
 
         try {
-          const parsed = JSON.parse(response) as unknown;
+          const parsed = JSON.parse(extractJsonFromLlm(response)) as unknown;
           if (!Array.isArray(parsed)) {
             return [];
           }
