@@ -1,0 +1,132 @@
+import { getAll, put, bulkPut } from './db.ts';
+import { query } from './query.ts';
+import type { HistoryRecord, FeedbackRecord, EmbeddingRecord } from './stores.ts';
+
+export interface PushPayload {
+  history?: HistoryRecord[];
+  feedback?: FeedbackRecord[];
+  embeddings?: EmbeddingRecord[];
+}
+
+export interface PullResponse {
+  history: HistoryRecord[];
+  feedback: FeedbackRecord[];
+  embeddings: EmbeddingRecord[];
+}
+
+export interface SyncClientDeps {
+  getBackendUrl: () => Promise<string>;
+  getLicenseToken: () => Promise<string>;
+  push: (payload: PushPayload) => Promise<{ ok: boolean }>;
+  pull: (since: number) => Promise<{ ok: boolean; data?: PullResponse }>;
+  deleteRemote: () => Promise<{ ok: boolean }>;
+}
+
+export type SyncState = 'idle' | 'syncing' | 'error';
+
+interface SyncStatus {
+  state: SyncState;
+  lastSyncTime: number | null;
+  lastError: string | null;
+  pendingChanges: number;
+}
+
+export interface SyncClient {
+  runSync: (lastSyncTimestamp: number) => Promise<number>;
+  getSyncStatus: () => SyncStatus;
+  deleteRemoteData: () => Promise<boolean>;
+}
+
+export function createSyncClient(deps: SyncClientDeps): SyncClient {
+  let state: SyncState = 'idle';
+  let lastSyncTime: number | null = null;
+  let lastError: string | null = null;
+  let pendingChanges = 0;
+
+  async function runSync(lastSyncTimestamp: number): Promise<number> {
+    state = 'syncing';
+    lastError = null;
+
+    try {
+      const changedHistory = await query('history')
+        .byIndex('by-updatedAt')
+        .above(lastSyncTimestamp, false)
+        .execute();
+
+      const changedFeedback = await query('feedback')
+        .byIndex('by-updatedAt')
+        .above(lastSyncTimestamp, false)
+        .execute();
+
+      const changedEmbeddings = await query('embeddings')
+        .byIndex('by-updatedAt')
+        .above(lastSyncTimestamp, false)
+        .execute();
+
+      const payload: PushPayload = {};
+      if (changedHistory.length > 0) payload.history = changedHistory;
+      if (changedFeedback.length > 0) payload.feedback = changedFeedback;
+      if (changedEmbeddings.length > 0) payload.embeddings = changedEmbeddings;
+
+      if (payload.history || payload.feedback || payload.embeddings) {
+        await deps.push(payload);
+      }
+
+      const pullResult = await deps.pull(lastSyncTimestamp);
+      if (pullResult.ok && pullResult.data) {
+        await mergePulledData(pullResult.data);
+      }
+
+      const now = Date.now();
+      lastSyncTime = now;
+      pendingChanges = 0;
+      state = 'idle';
+      return now;
+    } catch (err: unknown) {
+      state = 'error';
+      lastError = err instanceof Error ? err.message : 'Unknown sync error';
+      throw err;
+    }
+  }
+
+  function getSyncStatus(): SyncStatus {
+    return {
+      state,
+      lastSyncTime,
+      lastError,
+      pendingChanges,
+    };
+  }
+
+  async function deleteRemoteData(): Promise<boolean> {
+    const result = await deps.deleteRemote();
+    return result.ok;
+  }
+
+  return { runSync, getSyncStatus, deleteRemoteData };
+}
+
+async function mergePulledData(data: PullResponse): Promise<void> {
+  if (data.history.length > 0) {
+    for (const record of data.history) {
+      const existing = await query('history')
+        .byIndex('by-domain')
+        .equals(record.domain)
+        .execute();
+      const match = existing.find((h) => h.url === record.url);
+      if (!match || record.updatedAt > match.updatedAt) {
+        await put('history', record);
+      }
+    }
+  }
+
+  if (data.feedback.length > 0) {
+    await bulkPut('feedback', data.feedback);
+  }
+
+  if (data.embeddings.length > 0) {
+    for (const record of data.embeddings) {
+      await put('embeddings', record);
+    }
+  }
+}

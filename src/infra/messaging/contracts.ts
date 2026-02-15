@@ -161,6 +161,17 @@ export interface ProtocolMap {
   getPerformanceMetrics(data: { limit?: number }): PerformanceMetric[];
   getDebugLogs(): Array<{ level: string; component: string; message: string; data?: unknown; timestamp: number }>;
   openDebugPanel(): void;
+
+  // Sync
+  getSyncStatus(): { state: string; lastSyncTime: number | null; lastError: string | null; pendingChanges: number };
+  triggerSync(): void;
+  getSyncMetadata(): { lastSyncTimestamp: number; lastPullTimestamp: number; lastSyncStatus: string; lastSyncError: string | null; pendingChanges: number };
+
+  // Data portability
+  exportData(): string;
+  importData(data: { json: string; stores: string[] }): { imported: number };
+  deleteAllData(data: { includeCloud: boolean }): { deleted: boolean };
+  getStorageStats(): Record<string, number>;
 }
 
 // ── Messaging Instance ───────────────────────────────────────────────

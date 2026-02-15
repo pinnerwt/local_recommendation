@@ -78,8 +78,8 @@ function createMockSendMessage() {
 }
 
 describe('SECTION_DEFINITIONS', () => {
-  it('defines exactly 8 sections', () => {
-    expect(SECTION_DEFINITIONS).toHaveLength(8);
+  it('defines exactly 9 sections', () => {
+    expect(SECTION_DEFINITIONS).toHaveLength(9);
   });
 
   it('each section has id and title', () => {
@@ -101,6 +101,7 @@ describe('SECTION_DEFINITIONS', () => {
       'breathing-light',
       'extraction-plans',
       'token-usage',
+      'data-management',
       'developer',
     ]);
   });
@@ -114,6 +115,7 @@ describe('SECTION_DEFINITIONS', () => {
     expect(titles).toContain('Breathing Light');
     expect(titles).toContain('Extraction Plans');
     expect(titles).toContain('Token Usage');
+    expect(titles).toContain('Data Management');
   });
 });
 
@@ -298,6 +300,7 @@ describe('section collapsibility', () => {
       'breathing-light',
       'extraction-plans',
       'token-usage',
+      'data-management',
       'developer',
     ];
     for (const section of SECTION_DEFINITIONS) {

@@ -20,6 +20,7 @@ export type SectionId =
   | 'breathing-light'
   | 'extraction-plans'
   | 'token-usage'
+  | 'data-management'
   | 'developer';
 
 export const SECTION_DEFINITIONS: Array<{ id: SectionId; title: string }> = [
@@ -30,6 +31,7 @@ export const SECTION_DEFINITIONS: Array<{ id: SectionId; title: string }> = [
   { id: 'breathing-light', title: 'Breathing Light' },
   { id: 'extraction-plans', title: 'Extraction Plans' },
   { id: 'token-usage', title: 'Token Usage' },
+  { id: 'data-management', title: 'Data Management' },
   { id: 'developer', title: 'Developer' },
 ];
 
@@ -51,6 +53,15 @@ export const FEATURE_LABELS: Record<FeatureId, string> = {
   'browser-agent': 'Browser Agent',
 };
 
+export interface DataManagementDeps {
+  getStorageStats: () => Promise<Record<string, number>>;
+  exportData: () => Promise<string>;
+  importData: (json: string, stores: string[]) => Promise<{ imported: number }>;
+  deleteAllData: (includeCloud: boolean) => Promise<{ deleted: boolean }>;
+  getSyncStatus: () => Promise<{ state: string; lastSyncTime: number | null; lastError: string | null; pendingChanges: number }>;
+  triggerSync: () => Promise<void>;
+}
+
 export const PERIOD_OPTIONS = ['today', 'week', 'month', 'all'] as const;
 
 type SendMessageFn = <K extends keyof ProtocolMap>(
@@ -66,6 +77,7 @@ export type SectionDepsMap = {
   'breathing-light': ColorPickerDeps;
   'extraction-plans': ExtractionPlanDeps;
   'token-usage': TokenUsageDeps;
+  'data-management': DataManagementDeps;
   developer: DeveloperDeps;
 };
 
@@ -159,6 +171,15 @@ export function createSectionDeps(sectionId: SectionId, send: SendMessageFn): Se
             outputTokens: entry.outputTokens,
           }));
         },
+      };
+    case 'data-management':
+      return {
+        getStorageStats: async () => send('getStorageStats'),
+        exportData: async () => send('exportData'),
+        importData: async (json: string, stores: string[]) => send('importData', { json, stores }),
+        deleteAllData: async (includeCloud: boolean) => send('deleteAllData', { includeCloud }),
+        getSyncStatus: async () => send('getSyncStatus'),
+        triggerSync: async () => send('triggerSync'),
       };
     case 'developer':
       return {

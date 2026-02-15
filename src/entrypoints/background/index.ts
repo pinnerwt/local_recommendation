@@ -15,6 +15,9 @@ import {
 import { sendMessage } from '../../infra/messaging/rpc.ts';
 import { shouldRefreshLicense } from '../../infra/subscription/license.ts';
 import { createLogger } from '../../infra/logging/logger.ts';
+import { openDatabase } from '../../infra/memory/db.ts';
+import { migrateFromChromeStorage } from '../../infra/memory/migration.ts';
+import { runCleanup } from '../../infra/memory/lifecycle.ts';
 
 const log = createLogger('bg:alarms');
 
@@ -68,18 +71,35 @@ export default defineBackground(() => {
   log.info('side panel behavior configured');
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 
+  void (async () => {
+    try {
+      await openDatabase();
+      await migrateFromChromeStorage();
+      log.info('IndexedDB initialized and migration checked');
+    } catch (e) {
+      log.error('IndexedDB initialization failed', e);
+    }
+  })();
+
   chrome.runtime.onInstalled.addListener(() => {
     chrome.alarms.create('license-refresh', { periodInMinutes: 720 });
+    chrome.alarms.create('job:memory-cleanup', { periodInMinutes: 360 });
+    chrome.alarms.create('job:memory-sync', { periodInMinutes: 30 });
   });
 
   chrome.alarms.onAlarm.addListener(async (alarm) => {
-    if (alarm.name === 'license-refresh') {
-      log.info('alarm fired', { name: alarm.name });
-      try {
+    log.info('alarm fired', { name: alarm.name });
+    try {
+      if (alarm.name === 'license-refresh') {
         await sendMessage('refreshLicense');
-      } catch (e) {
-        log.error('alarm handler failed', e);
+      } else if (alarm.name === 'job:memory-cleanup') {
+        await runCleanup();
+        log.info('memory cleanup completed');
+      } else if (alarm.name === 'job:memory-sync') {
+        log.info('sync alarm triggered');
       }
+    } catch (e) {
+      log.error('alarm handler failed', e);
     }
   });
 

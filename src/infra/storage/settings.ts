@@ -147,3 +147,31 @@ export const performanceMetrics = storage.defineItem<PerformanceMetric[]>(
   'session:performanceMetrics',
   { fallback: [] },
 );
+
+export type MemoryBackend = 'indexeddb' | 'chrome-storage';
+
+export const memoryBackend = storage.defineItem<MemoryBackend>(
+  'local:memoryBackend',
+  { fallback: 'indexeddb' },
+);
+
+export interface SyncMetadata {
+  lastSyncTimestamp: number;
+  lastPullTimestamp: number;
+  lastSyncStatus: 'success' | 'error' | 'never';
+  lastSyncError: string | null;
+  pendingChanges: number;
+}
+
+export const syncMetadata = storage.defineItem<SyncMetadata>(
+  'local:syncMetadata',
+  {
+    fallback: {
+      lastSyncTimestamp: 0,
+      lastPullTimestamp: 0,
+      lastSyncStatus: 'never',
+      lastSyncError: null,
+      pendingChanges: 0,
+    },
+  },
+);

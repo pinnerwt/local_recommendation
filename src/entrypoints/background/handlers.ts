@@ -32,6 +32,7 @@ import {
   setCachedExtractionPlan,
   appendUserSignal,
   getRecentHistory,
+  queryRecentHistory,
   getUserEmbedding,
   getTrendingContent,
   getFeedbackScores,
@@ -52,7 +53,15 @@ import {
   getPerformanceMetrics,
   appendLlmHistoryEntry,
 } from '../../infra/storage/state-store.ts';
-import { debugLogs } from '../../infra/storage/settings.ts';
+import { debugLogs, syncMetadata } from '../../infra/storage/settings.ts';
+import {
+  exportAllData,
+  importData as importDataFn,
+  deleteAllData as deleteAllDataFn,
+  getStorageStats as getStorageStatsFn,
+  type ExportedData as ExportedDataType,
+} from '../../infra/memory/portability.ts';
+import type { StoreName } from '../../infra/memory/stores.ts';
 import {
   isLicenseCacheValid,
   shouldRefreshLicense,
@@ -252,7 +261,7 @@ async function runRecommendations(context: BrowsingContext): Promise<Recommended
   const client = new OpenAiCompatibleClient(config);
 
   const candidateGen = new CandidateGenerator({
-    getRecentHistory,
+    getRecentHistory: () => queryRecentHistory(7),
     getUserEmbedding,
     getTrendingContent,
   });
@@ -760,6 +769,44 @@ export function registerMessageHandlers(
     } else {
       await chrome.tabs.create({ url: debugPanelUrl, active: false });
     }
+  });
+
+  register('getSyncStatus', async () => {
+    const meta = await syncMetadata.getValue();
+    return {
+      state: meta.lastSyncStatus === 'never' ? 'idle' : meta.lastSyncStatus,
+      lastSyncTime: meta.lastSyncTimestamp || null,
+      lastError: meta.lastSyncError,
+      pendingChanges: meta.pendingChanges,
+    };
+  });
+
+  register('triggerSync', async () => {
+    log.info('manual sync triggered');
+  });
+
+  register('getSyncMetadata', async () => {
+    return syncMetadata.getValue();
+  });
+
+  register('exportData', async () => {
+    const data = await exportAllData();
+    return JSON.stringify(data);
+  });
+
+  register('importData', async ({ data }) => {
+    const parsed = JSON.parse(data.json) as ExportedDataType;
+    await importDataFn(parsed, data.stores as StoreName[]);
+    return { imported: data.stores.length };
+  });
+
+  register('deleteAllData', async ({ data }) => {
+    await deleteAllDataFn(data.includeCloud);
+    return { deleted: true };
+  });
+
+  register('getStorageStats', async () => {
+    return getStorageStatsFn();
   });
 }
 

@@ -648,6 +648,216 @@ function DeveloperUI() {
   );
 }
 
+const ALL_STORES = ['signals', 'history', 'pageSummaries', 'temporalPatterns', 'feedback', 'embeddings'] as const;
+
+function DataManagementUI() {
+  const depsRef = useRef(createSectionDeps('data-management', sendMessage));
+  const [stats, setStats] = useState<Record<string, number>>({});
+  const [syncStatus, setSyncStatus] = useState<{ state: string; lastSyncTime: number | null; lastError: string | null; pendingChanges: number } | null>(null);
+  const [subscriptionTier, setSubscriptionTier] = useState<string>('free');
+  const [importFile, setImportFile] = useState<string | null>(null);
+  const [importStores, setImportStores] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(ALL_STORES.map((s) => [s, true])),
+  );
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [includeCloud, setIncludeCloud] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    void (async () => {
+      const [storageStats, sync, sub] = await Promise.all([
+        depsRef.current.getStorageStats(),
+        depsRef.current.getSyncStatus(),
+        sendMessage('getSubscriptionStatus'),
+      ]);
+      setStats(storageStats);
+      setSyncStatus(sync);
+      setSubscriptionTier(sub.tier);
+    })();
+  }, []);
+
+  return (
+    <div style={styles.fieldGroup}>
+      <p style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' as const, letterSpacing: '0.05em', margin: '0 0 8px 0' }}>
+        Storage Usage
+      </p>
+      <table style={styles.table}>
+        <thead>
+          <tr>
+            <th style={styles.th}>Store</th>
+            <th style={styles.th}>Records</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ALL_STORES.map((store) => (
+            <tr key={store}>
+              <td style={styles.td}>{store}</td>
+              <td style={styles.td}>{(stats[store] ?? 0).toLocaleString()}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+        <button
+          type="button"
+          onClick={async () => {
+            const json = await depsRef.current.exportData();
+            const blob = new Blob([json], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `tiayn-export-${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+          }}
+          style={styles.buttonPrimary}
+        >
+          Export My Data
+        </button>
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          style={styles.buttonSmall}
+        >
+          Import Data
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+              setImportFile(reader.result as string);
+              setImportStatus(null);
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+          }}
+        />
+      </div>
+
+      {importFile && (
+        <div style={{ marginTop: 12, padding: 12, border: '1px solid #d1d5db', borderRadius: 6, backgroundColor: '#fafafa' }}>
+          <p style={{ fontSize: 12, fontWeight: 500, color: '#374151', margin: '0 0 8px 0' }}>Select stores to import:</p>
+          {ALL_STORES.map((store) => (
+            <label key={store} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#374151', marginBottom: 4, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={importStores[store] ?? true}
+                onChange={(e) => setImportStores((prev) => ({ ...prev, [store]: e.target.checked }))}
+              />
+              {store}
+            </label>
+          ))}
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <button
+              type="button"
+              onClick={async () => {
+                const selectedStores = ALL_STORES.filter((s) => importStores[s]);
+                const result = await depsRef.current.importData(importFile, [...selectedStores]);
+                setImportStatus(`Imported ${result.imported} records`);
+                setImportFile(null);
+                const refreshed = await depsRef.current.getStorageStats();
+                setStats(refreshed);
+              }}
+              style={styles.buttonPrimary}
+            >
+              Confirm Import
+            </button>
+            <button
+              type="button"
+              onClick={() => { setImportFile(null); setImportStatus(null); }}
+              style={styles.buttonSmall}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {importStatus && (
+        <span style={{ fontSize: 13, color: '#16a34a', marginTop: 4 }}>✓ {importStatus}</span>
+      )}
+
+      <div style={{ marginTop: 16, borderTop: '1px solid #f3f4f6', paddingTop: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#374151', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={includeCloud}
+              onChange={(e) => setIncludeCloud(e.target.checked)}
+            />
+            Also delete from cloud
+          </label>
+        </div>
+        <button
+          type="button"
+          onClick={async () => {
+            const msg = includeCloud
+              ? 'This will permanently delete ALL local and cloud data. Are you sure?'
+              : 'This will permanently delete ALL local data. Are you sure?';
+            if (!window.confirm(msg)) return;
+            await depsRef.current.deleteAllData(includeCloud);
+            const refreshed = await depsRef.current.getStorageStats();
+            setStats(refreshed);
+          }}
+          style={styles.buttonDanger}
+        >
+          Delete All Local Data
+        </button>
+      </div>
+
+      {subscriptionTier !== 'free' && syncStatus && (
+        <div style={{ marginTop: 16, borderTop: '1px solid #f3f4f6', paddingTop: 12 }}>
+          <p style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' as const, letterSpacing: '0.05em', margin: '0 0 8px 0' }}>
+            Sync Status
+          </p>
+          <div style={{ display: 'flex', gap: 24, marginBottom: 8 }}>
+            <div>
+              <span style={styles.statLabel}>State</span>
+              <span style={{ fontSize: 13, fontWeight: 600, color: syncStatus.state === 'synced' ? '#16a34a' : '#f59e0b' }}>
+                {syncStatus.state}
+              </span>
+            </div>
+            <div>
+              <span style={styles.statLabel}>Pending</span>
+              <span style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>
+                {syncStatus.pendingChanges}
+              </span>
+            </div>
+            {syncStatus.lastSyncTime && (
+              <div>
+                <span style={styles.statLabel}>Last Sync</span>
+                <span style={{ fontSize: 13, color: '#374151' }}>
+                  {new Date(syncStatus.lastSyncTime).toLocaleString()}
+                </span>
+              </div>
+            )}
+          </div>
+          {syncStatus.lastError && (
+            <p style={{ fontSize: 12, color: '#dc2626', margin: '0 0 8px 0' }}>{syncStatus.lastError}</p>
+          )}
+          <button
+            type="button"
+            onClick={async () => {
+              await depsRef.current.triggerSync();
+              const updated = await depsRef.current.getSyncStatus();
+              setSyncStatus(updated);
+            }}
+            style={styles.buttonPrimary}
+          >
+            Sync Now
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const SECTION_COMPONENTS: Record<SectionId, () => React.JSX.Element> = {
   subscription: SubscriptionSectionUI,
   'llm-config': LlmConfigUI,
@@ -656,6 +866,7 @@ const SECTION_COMPONENTS: Record<SectionId, () => React.JSX.Element> = {
   'breathing-light': BreathingLightUI,
   'extraction-plans': ExtractionPlansUI,
   'token-usage': TokenUsageUI,
+  'data-management': DataManagementUI,
   developer: DeveloperUI,
 };
 

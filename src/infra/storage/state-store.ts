@@ -9,11 +9,7 @@ import {
   muteUntil,
   tokenUsageRecords,
   extractionPlanCache,
-  userSignals,
-  recommendationHistory,
-  userEmbedding,
   trendingContent,
-  feedbackScores,
   recommendationCheckpoint,
   scorerCheckpoint,
   backendUrl,
@@ -41,6 +37,10 @@ import type { SubscriptionStatus } from '../subscription/types.ts';
 import type { HistoryEntry, TrendingItem } from '../recommendation/candidate-gen.ts';
 import type { ScoredCandidate } from '../recommendation/scorer.ts';
 import type { TopicVector } from '../recommendation/user-embedding.ts';
+import { getAll, clear, bulkPut, count } from '../memory/db.ts';
+import { safePut } from '../memory/fallback.ts';
+import { query } from '../memory/query.ts';
+import type { SignalRecord, HistoryRecord, EmbeddingRecord, FeedbackRecord } from '../memory/stores.ts';
 
 export async function getLlmConfig(): Promise<LlmConfig> {
   return llmConfig.getValue();
@@ -222,28 +222,85 @@ export async function setCachedExtractionPlan(
 }
 
 export async function appendUserSignal(signal: UserSignal): Promise<void> {
-  const signals = await userSignals.getValue();
-  await userSignals.setValue([...signals, signal]);
+  await safePut('signals', signal as SignalRecord);
 }
 
 export async function getUserSignals(): Promise<UserSignal[]> {
-  return userSignals.getValue();
+  return getAll('signals');
+}
+
+export async function querySignalsByTimeRange(from: number, to: number): Promise<SignalRecord[]> {
+  return query('signals').byIndex('by-timestamp').range(from, to).execute();
+}
+
+export async function querySignalsByDomain(
+  domain: string,
+  from?: number,
+  to?: number,
+): Promise<SignalRecord[]> {
+  if (from !== undefined && to !== undefined) {
+    return query('signals')
+      .byIndex('by-domain-timestamp')
+      .range([domain, from], [domain, to])
+      .execute();
+  }
+  return query('signals').byIndex('by-domain').equals(domain).execute();
 }
 
 export async function getRecentHistory(): Promise<HistoryEntry[]> {
-  return recommendationHistory.getValue();
+  const records = await getAll('history');
+  return records.map(historyRecordToEntry);
 }
 
 export async function setRecentHistory(history: HistoryEntry[]): Promise<void> {
-  await recommendationHistory.setValue(history);
+  await clear('history');
+  const now = Date.now();
+  const records: HistoryRecord[] = history.map((entry) => ({
+    ...entry,
+    updatedAt: now,
+  }));
+  if (records.length > 0) {
+    await bulkPut('history', records);
+  }
+}
+
+export async function queryHistoryByDomain(domain: string): Promise<HistoryRecord[]> {
+  return query('history').byIndex('by-domain').equals(domain).execute();
+}
+
+export async function queryRecentHistory(days: number): Promise<HistoryRecord[]> {
+  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+  return query('history').byIndex('by-lastVisit').above(cutoff, false).execute();
 }
 
 export async function getUserEmbedding(): Promise<TopicVector | undefined> {
-  return userEmbedding.getValue();
+  const latest = await getLatestEmbedding();
+  return latest?.vector;
 }
 
 export async function setUserEmbedding(vector: TopicVector): Promise<void> {
-  await userEmbedding.setValue(vector);
+  const now = Date.now();
+  const existing = await getAll('embeddings');
+  const version = existing.length > 0
+    ? Math.max(...existing.map((e) => e.version ?? 0)) + 1
+    : 1;
+  const signalCount = await count('signals');
+  await safePut('embeddings', {
+    version,
+    vector,
+    createdAt: now,
+    signalCount,
+    updatedAt: now,
+  });
+}
+
+export async function getLatestEmbedding(): Promise<EmbeddingRecord | undefined> {
+  const results = await query('embeddings')
+    .byIndex('by-createdAt')
+    .desc()
+    .limit(1)
+    .execute();
+  return results[0];
 }
 
 export async function getTrendingContent(): Promise<TrendingItem[]> {
@@ -255,11 +312,47 @@ export async function setTrendingContent(items: TrendingItem[]): Promise<void> {
 }
 
 export async function getFeedbackScores(): Promise<Record<string, number>> {
-  return feedbackScores.getValue();
+  const records = await getAll('feedback');
+  const scores: Record<string, number> = {};
+  for (const record of records) {
+    for (const topic of record.topics) {
+      const sign = record.type === 'positive' ? 1 : -1;
+      scores[topic] = (scores[topic] ?? 0) + sign * 1;
+    }
+  }
+  return scores;
 }
 
 export async function setFeedbackScores(scores: Record<string, number>): Promise<void> {
-  await feedbackScores.setValue(scores);
+  await clear('feedback');
+  const now = Date.now();
+  const records: FeedbackRecord[] = Object.entries(scores).map(([topic, score]) => ({
+    type: score >= 0 ? 'positive' as const : 'negative' as const,
+    topics: [topic],
+    url: '',
+    timestamp: now,
+    updatedAt: now,
+  }));
+  if (records.length > 0) {
+    await bulkPut('feedback', records);
+  }
+}
+
+export async function queryFeedbackByTimeRange(from: number, to: number): Promise<FeedbackRecord[]> {
+  return query('feedback').byIndex('by-timestamp').range(from, to).execute();
+}
+
+function historyRecordToEntry(record: HistoryRecord): HistoryEntry {
+  return {
+    url: record.url,
+    title: record.title,
+    domain: record.domain,
+    topics: record.topics,
+    dwellMs: record.dwellMs,
+    scrollDepth: record.scrollDepth,
+    visitCount: record.visitCount,
+    lastVisit: record.lastVisit,
+  };
 }
 
 export async function getRecommendationCheckpoint(): Promise<

@@ -1,0 +1,141 @@
+import { type IDBPDatabase, openDB } from 'idb';
+import {
+  DB_NAME,
+  DB_VERSION,
+  type MemoryDBSchema,
+  type StoreName,
+} from './stores.ts';
+
+let dbInstance: IDBPDatabase<MemoryDBSchema> | null = null;
+
+export async function openDatabase(): Promise<IDBPDatabase<MemoryDBSchema>> {
+  if (dbInstance) return dbInstance;
+
+  dbInstance = await openDB<MemoryDBSchema>(DB_NAME, DB_VERSION, {
+    upgrade(db) {
+      if (!db.objectStoreNames.contains('signals')) {
+        const signals = db.createObjectStore('signals', {
+          keyPath: 'id',
+          autoIncrement: true,
+        });
+        signals.createIndex('by-timestamp', 'timestamp');
+        signals.createIndex('by-domain', 'domain');
+        signals.createIndex('by-domain-timestamp', ['domain', 'timestamp']);
+      }
+
+      if (!db.objectStoreNames.contains('history')) {
+        const history = db.createObjectStore('history', { keyPath: 'url' });
+        history.createIndex('by-lastVisit', 'lastVisit');
+        history.createIndex('by-domain', 'domain');
+        history.createIndex('by-updatedAt', 'updatedAt');
+      }
+
+      if (!db.objectStoreNames.contains('pageSummaries')) {
+        const summaries = db.createObjectStore('pageSummaries', {
+          keyPath: 'url',
+        });
+        summaries.createIndex('by-extractedAt', 'extractedAt');
+      }
+
+      if (!db.objectStoreNames.contains('temporalPatterns')) {
+        const patterns = db.createObjectStore('temporalPatterns', {
+          keyPath: 'id',
+          autoIncrement: true,
+        });
+        patterns.createIndex('by-timeSlot', 'timeSlot');
+        patterns.createIndex('by-detectedAt', 'detectedAt');
+      }
+
+      if (!db.objectStoreNames.contains('feedback')) {
+        const feedback = db.createObjectStore('feedback', {
+          keyPath: 'id',
+          autoIncrement: true,
+        });
+        feedback.createIndex('by-timestamp', 'timestamp');
+        feedback.createIndex('by-updatedAt', 'updatedAt');
+      }
+
+      if (!db.objectStoreNames.contains('embeddings')) {
+        const embeddings = db.createObjectStore('embeddings', {
+          keyPath: 'version',
+          autoIncrement: true,
+        });
+        embeddings.createIndex('by-createdAt', 'createdAt');
+        embeddings.createIndex('by-updatedAt', 'updatedAt');
+      }
+    },
+  });
+
+  return dbInstance;
+}
+
+export function closeDatabase(): void {
+  if (dbInstance) {
+    dbInstance.close();
+    dbInstance = null;
+  }
+}
+
+export function resetDatabaseInstance(): void {
+  dbInstance = null;
+}
+
+export async function put<S extends StoreName>(
+  storeName: S,
+  record: MemoryDBSchema[S]['value'],
+): Promise<MemoryDBSchema[S]['key']> {
+  const db = await openDatabase();
+  return db.put(storeName, record) as Promise<MemoryDBSchema[S]['key']>;
+}
+
+export async function get<S extends StoreName>(
+  storeName: S,
+  key: MemoryDBSchema[S]['key'],
+): Promise<MemoryDBSchema[S]['value'] | undefined> {
+  const db = await openDatabase();
+  return db.get(storeName, key);
+}
+
+export async function del<S extends StoreName>(
+  storeName: S,
+  key: MemoryDBSchema[S]['key'],
+): Promise<void> {
+  const db = await openDatabase();
+  await db.delete(storeName, key);
+}
+
+export async function bulkPut<S extends StoreName>(
+  storeName: S,
+  records: MemoryDBSchema[S]['value'][],
+): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(storeName, 'readwrite');
+  const store = tx.objectStore(storeName);
+  for (const record of records) {
+    store.put(record);
+  }
+  await tx.done;
+}
+
+export async function clear<S extends StoreName>(
+  storeName: S,
+): Promise<void> {
+  const db = await openDatabase();
+  await db.clear(storeName);
+}
+
+export async function count<S extends StoreName>(
+  storeName: S,
+): Promise<number> {
+  const db = await openDatabase();
+  return db.count(storeName);
+}
+
+export async function getAll<S extends StoreName>(
+  storeName: S,
+): Promise<MemoryDBSchema[S]['value'][]> {
+  const db = await openDatabase();
+  return db.getAll(storeName);
+}
+
+export type { IDBPDatabase } from 'idb';

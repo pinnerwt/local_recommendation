@@ -6,6 +6,7 @@ import {
   getLlmConfig,
   getRecommendationCheckpoint,
   getRecentHistory,
+  queryRecentHistory,
   getScorerCheckpoint,
   getTrendingContent,
   getUserEmbedding,
@@ -35,7 +36,7 @@ void initializeOffscreenWiring({
     const fallbackEmbedding = Object.fromEntries(context.topics.map((topic) => [topic, 1]));
 
     const candidateGen = new CandidateGenerator({
-      getRecentHistory,
+      getRecentHistory: () => queryRecentHistory(7),
       getUserEmbedding,
       getTrendingContent,
     });

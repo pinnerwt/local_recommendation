@@ -12,6 +12,7 @@ from app.routes.checkout import router as checkout_router
 from app.routes.health import router as health_router
 from app.routes.license import router as license_router
 from app.routes.trial import router as trial_router
+from app.routes.sync import router as sync_router
 from app.routes.webhooks import router as webhooks_router
 
 
@@ -38,6 +39,7 @@ def create_app() -> FastAPI:
     app.include_router(checkout_router)
     app.include_router(webhooks_router)
     app.include_router(billing_router)
+    app.include_router(sync_router)
 
     return app
 
