@@ -802,8 +802,8 @@ export function registerMessageHandlers(
 
   register('importData', async ({ data }) => {
     const parsed = JSON.parse(data.json) as ExportedDataType;
-    await importDataFn(parsed, data.stores as StoreName[]);
-    return { imported: data.stores.length };
+    const result = await importDataFn(parsed, data.stores as StoreName[]);
+    return result;
   });
 
   register('deleteAllData', async ({ data }) => {

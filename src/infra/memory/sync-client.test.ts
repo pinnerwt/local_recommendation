@@ -406,6 +406,53 @@ describe('runSync error handling', () => {
   });
 });
 
+describe('offline queue', () => {
+  it('queues failed push records to syncQueue', async () => {
+    const now = Date.now();
+    await put('history', {
+      url: 'https://queue.com',
+      title: 'Queue',
+      domain: 'queue.com',
+      topics: ['test'],
+      dwellMs: 1000,
+      scrollDepth: 50,
+      visitCount: 1,
+      lastVisit: now,
+      updatedAt: now,
+    });
+
+    const client = createSyncClient(
+      makeDeps({
+        push: async () => {
+          throw new Error('Network offline');
+        },
+      }),
+    );
+
+    await expect(client.runSync(0)).rejects.toThrow('Network offline');
+
+    const { syncQueue } = await import('../../infra/storage/settings.ts');
+    const queued = await syncQueue.getValue();
+    expect(queued.length).toBeGreaterThan(0);
+    expect(queued[0]!.storeName).toBe('history');
+  });
+
+  it('clears queue at start of successful sync', async () => {
+    const { syncQueue, appendToSyncQueue, clearSyncQueue } = await import('../../infra/storage/settings.ts');
+    await clearSyncQueue();
+    await appendToSyncQueue([{ storeName: 'history', record: {}, queuedAt: Date.now() }]);
+
+    const before = await syncQueue.getValue();
+    expect(before).toHaveLength(1);
+
+    const client = createSyncClient(makeDeps());
+    await client.runSync(0);
+
+    const after = await syncQueue.getValue();
+    expect(after).toHaveLength(0);
+  });
+});
+
 describe('getSyncStatus', () => {
   it('returns idle status initially', () => {
     const client = createSyncClient(makeDeps());

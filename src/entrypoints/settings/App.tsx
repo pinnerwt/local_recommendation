@@ -652,7 +652,7 @@ const ALL_STORES = ['signals', 'history', 'pageSummaries', 'temporalPatterns', '
 
 function DataManagementUI() {
   const depsRef = useRef(createSectionDeps('data-management', sendMessage));
-  const [stats, setStats] = useState<Record<string, number>>({});
+  const [stats, setStats] = useState<{ counts: Record<string, number>; usageMB: number; quotaMB: number; quotaPercent: number }>({ counts: {}, usageMB: 0, quotaMB: 0, quotaPercent: 0 });
   const [syncStatus, setSyncStatus] = useState<{ state: string; lastSyncTime: number | null; lastError: string | null; pendingChanges: number } | null>(null);
   const [subscriptionTier, setSubscriptionTier] = useState<string>('free');
   const [importFile, setImportFile] = useState<string | null>(null);
@@ -678,7 +678,7 @@ function DataManagementUI() {
     })();
   }, []);
 
-  const totalRecords = ALL_STORES.reduce((sum, store) => sum + (stats[store] ?? 0), 0);
+  const totalRecords = ALL_STORES.reduce((sum, store) => sum + (stats.counts[store] ?? 0), 0);
 
   return (
     <div style={styles.fieldGroup}>
@@ -690,6 +690,20 @@ function DataManagementUI() {
           <span style={styles.statLabel}>Total Records</span>
           <span style={styles.statValue}>{totalRecords.toLocaleString()}</span>
         </div>
+        {stats.usageMB > 0 && (
+          <>
+            <div>
+              <span style={styles.statLabel}>Usage</span>
+              <span style={styles.statValue}>{stats.usageMB} MB</span>
+            </div>
+            <div>
+              <span style={styles.statLabel}>Quota</span>
+              <span style={{ fontSize: 13, fontWeight: 600, color: stats.quotaPercent > 70 ? '#dc2626' : '#111827' }}>
+                {stats.quotaPercent}%
+              </span>
+            </div>
+          </>
+        )}
       </div>
       <table style={styles.table}>
         <thead>
@@ -702,7 +716,7 @@ function DataManagementUI() {
           {ALL_STORES.map((store) => (
             <tr key={store}>
               <td style={styles.td}>{store}</td>
-              <td style={styles.td}>{(stats[store] ?? 0).toLocaleString()}</td>
+              <td style={styles.td}>{(stats.counts[store] ?? 0).toLocaleString()}</td>
             </tr>
           ))}
         </tbody>
@@ -775,7 +789,8 @@ function DataManagementUI() {
               onClick={async () => {
                 const selectedStores = ALL_STORES.filter((s) => importStores[s]);
                 const result = await depsRef.current.importData(importFile, [...selectedStores]);
-                setImportStatus(`Imported ${result.imported} records`);
+                const skipMsg = result.skipped > 0 ? `, ${result.skipped} skipped` : '';
+                setImportStatus(`Imported ${result.imported} records${skipMsg}`);
                 setImportFile(null);
                 const refreshed = await depsRef.current.getStorageStats();
                 setStats(refreshed);

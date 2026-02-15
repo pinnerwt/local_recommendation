@@ -125,6 +125,40 @@ describe('importData', () => {
     const invalid = { foo: 'bar' } as unknown as ExportedData;
     await expect(importData(invalid, ['signals'])).rejects.toThrow();
   });
+
+  it('rejects incompatible schemaVersion', async () => {
+    const data: ExportedData = {
+      _meta: { version: 1, schemaVersion: 999, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 0, history: 0, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0 } },
+      signals: [],
+      history: [],
+      pageSummaries: [],
+      temporalPatterns: [],
+      feedback: [],
+      embeddings: [],
+    };
+
+    await expect(importData(data, ['signals'])).rejects.toThrow('Incompatible schema version');
+  });
+
+  it('returns imported and skipped counts', async () => {
+    const now = Date.now();
+    await put('history', { url: 'https://a.com', title: 'Local', domain: 'a.com', topics: ['tech'], dwellMs: 5000, scrollDepth: 80, visitCount: 2, lastVisit: now + 1000, updatedAt: now + 1000 });
+
+    const data: ExportedData = {
+      _meta: { version: 1, schemaVersion: 1, extensionVersion: '1.0.0', exportedAt: new Date(now).toISOString(), counts: { signals: 1, history: 1, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0 } },
+      signals: [{ type: 'dwell', url: 'https://b.com', domain: 'b.com', value: 3000, timestamp: now }],
+      history: [{ url: 'https://a.com', title: 'Imported', domain: 'a.com', topics: ['tech'], dwellMs: 3000, scrollDepth: 50, visitCount: 1, lastVisit: now, updatedAt: now }],
+      pageSummaries: [],
+      temporalPatterns: [],
+      feedback: [],
+      embeddings: [],
+    };
+
+    const result = await importData(data, ['signals', 'history']);
+
+    expect(result.imported).toBe(1);
+    expect(result.skipped).toBe(1);
+  });
 });
 
 describe('deleteAllData', () => {

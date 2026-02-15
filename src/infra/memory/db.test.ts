@@ -74,6 +74,22 @@ describe('database initialization', () => {
     const db2 = await openDatabase();
     expect(db1).toBe(db2);
   });
+
+  it('logs error and throws on initialization failure', async () => {
+    closeDatabase();
+    resetDatabaseInstance();
+    const brokenFactory = {
+      open: () => {
+        throw new DOMException('Simulated corruption', 'InvalidStateError');
+      },
+      deleteDatabase: () => ({ result: undefined, readyState: 'done' as IDBRequestReadyState, error: null, source: null, transaction: null, onsuccess: null, onerror: null, onblocked: null, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => true }),
+      databases: async () => [],
+      cmp: () => 0,
+    };
+    globalThis.indexedDB = brokenFactory as unknown as IDBFactory;
+
+    await expect(openDatabase()).rejects.toThrow();
+  });
 });
 
 describe('CRUD operations', () => {

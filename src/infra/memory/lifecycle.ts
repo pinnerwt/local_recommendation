@@ -5,6 +5,7 @@ import { STORE_NAMES } from './stores.ts';
 import { createLogger } from '../logging/logger.ts';
 
 const log = createLogger('memory:cleanup');
+const quotaLog = createLogger('memory:quota');
 let reducedRetention = false;
 
 const RETENTION_DAYS_BASE = {
@@ -49,14 +50,17 @@ export async function runCleanup(opts?: CleanupOptions): Promise<void> {
   const quotaFn = opts?.checkQuotaFn ?? checkQuota;
   const quota = await quotaFn();
 
+  quotaLog.info('quota check', { usage: quota.usage, quota: quota.quota, percentage: quota.percentage });
+
   if (quota.percentage >= 70 && quota.percentage < 90) {
-    log.warn('quota at 70%, reducing retention for next cycle', { percentage: quota.percentage });
+    quotaLog.warn('quota warning at 70%, reducing retention for next cycle', { percentage: quota.percentage });
     reducedRetention = true;
   } else if (quota.percentage < 70) {
     reducedRetention = false;
   }
 
   if (quota.percentage > 90) {
+    quotaLog.error('quota critical at 90%, triggering emergency cleanup', { percentage: quota.percentage });
     await emergencyCleanup();
   }
 

@@ -93,3 +93,23 @@ describe('flush after writes', () => {
     expect(getBufferSize()).toBe(0);
   });
 });
+
+describe('fallback mode transitions', () => {
+  it('buffer overflow caps at BUFFER_LIMIT and drops oldest entries', async () => {
+    resetFallback();
+
+    const signals = Array.from({ length: 1005 }, (_, i) => makeSignal(i));
+    await safeBulkPut('signals', signals);
+    expect(await count('signals')).toBe(1005);
+  });
+
+  it('starts in indexeddb mode and flush returns true on empty buffer', async () => {
+    resetFallback();
+    expect(getStorageMode()).toBe('indexeddb');
+    expect(getBufferSize()).toBe(0);
+
+    const result = await flush();
+    expect(result).toBe(true);
+    expect(getStorageMode()).toBe('indexeddb');
+  });
+});

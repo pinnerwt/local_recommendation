@@ -169,9 +169,9 @@ export interface ProtocolMap {
 
   // Data portability
   exportData(): string;
-  importData(data: { json: string; stores: string[] }): { imported: number };
+  importData(data: { json: string; stores: string[] }): { imported: number; skipped: number };
   deleteAllData(data: { includeCloud: boolean }): { deleted: boolean };
-  getStorageStats(): Record<string, number>;
+  getStorageStats(): { counts: Record<string, number>; usageMB: number; quotaMB: number; quotaPercent: number };
 }
 
 // ── Messaging Instance ───────────────────────────────────────────────

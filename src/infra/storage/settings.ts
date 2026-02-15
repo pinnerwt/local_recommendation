@@ -163,6 +163,32 @@ export interface SyncMetadata {
   pendingChanges: number;
 }
 
+export interface SyncQueueEntry {
+  storeName: string;
+  record: unknown;
+  queuedAt: number;
+}
+
+export const syncQueue = storage.defineItem<SyncQueueEntry[]>(
+  'session:syncQueue',
+  { fallback: [] },
+);
+
+const SYNC_QUEUE_MAX = 5000;
+
+export async function appendToSyncQueue(entries: SyncQueueEntry[]): Promise<void> {
+  const current = await syncQueue.getValue();
+  const combined = [...current, ...entries];
+  if (combined.length > SYNC_QUEUE_MAX) {
+    combined.splice(0, combined.length - SYNC_QUEUE_MAX);
+  }
+  await syncQueue.setValue(combined);
+}
+
+export async function clearSyncQueue(): Promise<void> {
+  await syncQueue.setValue([]);
+}
+
 export const syncMetadata = storage.defineItem<SyncMetadata>(
   'local:syncMetadata',
   {

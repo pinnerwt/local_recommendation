@@ -1,6 +1,12 @@
 import { getAll, get, put, bulkPut } from './db.ts';
 import { query } from './query.ts';
 import type { HistoryRecord, FeedbackRecord, EmbeddingRecord } from './stores.ts';
+import {
+  syncQueue,
+  appendToSyncQueue,
+  clearSyncQueue,
+  type SyncQueueEntry,
+} from '../storage/settings.ts';
 
 export interface PushPayload {
   history?: HistoryRecord[];
@@ -48,6 +54,11 @@ export function createSyncClient(deps: SyncClientDeps): SyncClient {
     lastError = null;
 
     try {
+      const queued = await syncQueue.getValue();
+      if (queued.length > 0) {
+        await clearSyncQueue();
+      }
+
       const changedHistory = await query('history')
         .byIndex('by-updatedAt')
         .above(lastSyncTimestamp, false)
@@ -69,7 +80,22 @@ export function createSyncClient(deps: SyncClientDeps): SyncClient {
       if (changedEmbeddings.length > 0) payload.embeddings = changedEmbeddings;
 
       if (payload.history || payload.feedback || payload.embeddings) {
-        await deps.push(payload);
+        try {
+          await deps.push(payload);
+        } catch (pushErr) {
+          const entries: SyncQueueEntry[] = [];
+          if (payload.history) {
+            for (const r of payload.history) entries.push({ storeName: 'history', record: r, queuedAt: Date.now() });
+          }
+          if (payload.feedback) {
+            for (const r of payload.feedback) entries.push({ storeName: 'feedback', record: r, queuedAt: Date.now() });
+          }
+          if (payload.embeddings) {
+            for (const r of payload.embeddings) entries.push({ storeName: 'embeddings', record: r, queuedAt: Date.now() });
+          }
+          await appendToSyncQueue(entries);
+          throw pushErr;
+        }
       }
 
       const pullResult = await deps.pull(lastSyncTimestamp);

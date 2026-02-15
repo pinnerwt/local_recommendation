@@ -54,9 +54,9 @@ export const FEATURE_LABELS: Record<FeatureId, string> = {
 };
 
 export interface DataManagementDeps {
-  getStorageStats: () => Promise<Record<string, number>>;
+  getStorageStats: () => Promise<{ counts: Record<string, number>; usageMB: number; quotaMB: number; quotaPercent: number }>;
   exportData: () => Promise<string>;
-  importData: (json: string, stores: string[]) => Promise<{ imported: number }>;
+  importData: (json: string, stores: string[]) => Promise<{ imported: number; skipped: number }>;
   deleteAllData: (includeCloud: boolean) => Promise<{ deleted: boolean }>;
   getSyncStatus: () => Promise<{ state: string; lastSyncTime: number | null; lastError: string | null; pendingChanges: number }>;
   triggerSync: () => Promise<void>;

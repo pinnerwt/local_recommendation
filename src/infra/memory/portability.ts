@@ -87,13 +87,25 @@ export async function exportAllData(): Promise<ExportedData> {
   };
 }
 
+export interface ImportResult {
+  imported: number;
+  skipped: number;
+}
+
 export async function importData(
   data: ExportedData,
   selectedStores: StoreName[],
-): Promise<void> {
+): Promise<ImportResult> {
   if (!data._meta || typeof data._meta.version !== 'number') {
     throw new Error('Invalid export format: missing _meta.version');
   }
+
+  if (typeof data._meta.schemaVersion === 'number' && data._meta.schemaVersion > DB_VERSION) {
+    throw new Error(`Incompatible schema version: export is v${data._meta.schemaVersion}, current is v${DB_VERSION}`);
+  }
+
+  let imported = 0;
+  let skipped = 0;
 
   for (const storeName of selectedStores) {
     const records = data[storeName];
@@ -103,23 +115,30 @@ export async function importData(
     switch (storeName) {
       case 'signals':
         await bulkPut('signals', records as SignalRecord[]);
+        imported += records.length;
         break;
       case 'history':
         for (const record of records as HistoryRecord[]) {
           const existing = await get('history', record.url);
           if (!existing || record.lastVisit > existing.lastVisit) {
             await put('history', record);
+            imported++;
+          } else {
+            skipped++;
           }
         }
         break;
       case 'pageSummaries':
         await bulkPut('pageSummaries', records as PageSummaryRecord[]);
+        imported += records.length;
         break;
       case 'temporalPatterns':
         await bulkPut('temporalPatterns', records as TemporalPatternRecord[]);
+        imported += records.length;
         break;
       case 'feedback':
         await bulkPut('feedback', records as FeedbackRecord[]);
+        imported += records.length;
         break;
       case 'embeddings':
         for (const record of records as EmbeddingRecord[]) {
@@ -138,10 +157,13 @@ export async function importData(
           } else {
             await put('embeddings', record);
           }
+          imported++;
         }
         break;
     }
   }
+
+  return { imported, skipped };
 }
 
 export async function deleteAllData(
@@ -175,10 +197,33 @@ export async function deleteAllData(
   }
 }
 
-export async function getStorageStats(): Promise<Record<StoreName, number>> {
-  const stats: Record<string, number> = {};
+export interface StorageStats {
+  counts: Record<StoreName, number>;
+  usageMB: number;
+  quotaMB: number;
+  quotaPercent: number;
+}
+
+export async function getStorageStats(): Promise<StorageStats> {
+  const counts: Record<string, number> = {};
   for (const storeName of STORE_NAMES) {
-    stats[storeName] = await count(storeName);
+    counts[storeName] = await count(storeName);
   }
-  return stats as Record<StoreName, number>;
+
+  let usageMB = 0;
+  let quotaMB = 0;
+  let quotaPercent = 0;
+
+  if (typeof navigator !== 'undefined' && navigator.storage?.estimate) {
+    try {
+      const estimate = await navigator.storage.estimate();
+      const usage = estimate.usage ?? 0;
+      const quota = estimate.quota ?? 1;
+      usageMB = Math.round((usage / (1024 * 1024)) * 100) / 100;
+      quotaMB = Math.round((quota / (1024 * 1024)) * 100) / 100;
+      quotaPercent = Math.round((usage / quota) * 10000) / 100;
+    } catch {}
+  }
+
+  return { counts: counts as Record<StoreName, number>, usageMB, quotaMB, quotaPercent };
 }

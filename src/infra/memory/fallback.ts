@@ -116,7 +116,17 @@ function addToBuffer(storeName: StoreName, record: MemoryDBSchema[StoreName]['va
 function enterFallbackMode(): void {
   log.warn('entering fallback mode', { mode: 'memory-buffer' });
   storageMode = 'memory-buffer';
+  void triggerImmediateCleanup();
   scheduleFlush();
+}
+
+async function triggerImmediateCleanup(): Promise<void> {
+  try {
+    const { runCleanup } = await import('./lifecycle.ts');
+    await runCleanup();
+  } catch (err) {
+    log.error('immediate cleanup failed', err);
+  }
 }
 
 function scheduleFlush(): void {
