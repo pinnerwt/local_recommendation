@@ -80,26 +80,31 @@ export const extractionPlanCache = storage.defineItem<Record<string, ExtractionP
   { fallback: {} },
 );
 
+/** @deprecated Migration-only. Data now stored in IndexedDB `signals` store. */
 export const userSignals = storage.defineItem<UserSignal[]>(
   'local:userSignals',
   { fallback: [] },
 );
 
+/** @deprecated Migration-only. Data now stored in IndexedDB `history` store. */
 export const recommendationHistory = storage.defineItem<HistoryEntry[]>(
   'local:recommendationHistory',
   { fallback: [] },
 );
 
+/** @deprecated Migration-only. Data now stored in IndexedDB `embeddings` store. */
 export const userEmbedding = storage.defineItem<TopicVector | undefined>(
   'local:userEmbedding',
   { fallback: undefined },
 );
 
+/** @deprecated Migration-only. Data now stored in IndexedDB `trendingContent` store. */
 export const trendingContent = storage.defineItem<TrendingItem[]>(
   'local:trendingContent',
   { fallback: [] },
 );
 
+/** @deprecated Migration-only. Data now stored in IndexedDB `feedback` store. */
 export const feedbackScores = storage.defineItem<Record<string, number>>(
   'local:feedbackScores',
   { fallback: {} },

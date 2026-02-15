@@ -113,7 +113,7 @@ function addToBuffer(storeName: StoreName, record: MemoryDBSchema[StoreName]['va
   }
 }
 
-function enterFallbackMode(): void {
+export function enterFallbackMode(): void {
   log.warn('entering fallback mode', { mode: 'memory-buffer' });
   storageMode = 'memory-buffer';
   void triggerImmediateCleanup();
@@ -140,7 +140,7 @@ function scheduleFlush(): void {
   }, 5 * 60 * 1000);
 }
 
-function isQuotaError(err: unknown): boolean {
+export function isQuotaError(err: unknown): boolean {
   if (err instanceof DOMException && err.name === 'QuotaExceededError') {
     return true;
   }

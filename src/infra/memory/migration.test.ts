@@ -8,10 +8,11 @@ import {
   recommendationHistory,
   userEmbedding,
   feedbackScores,
+  trendingContent,
   memoryBackend,
 } from '../storage/settings.ts';
 import type { UserSignal } from '../messaging/contracts.ts';
-import type { HistoryEntry } from '../recommendation/candidate-gen.ts';
+import type { HistoryEntry, TrendingItem } from '../recommendation/candidate-gen.ts';
 
 beforeEach(async () => {
   closeDatabase();
@@ -22,6 +23,7 @@ beforeEach(async () => {
   await recommendationHistory.setValue([]);
   await userEmbedding.setValue(undefined);
   await feedbackScores.setValue({});
+  await trendingContent.setValue([]);
 });
 
 describe('signal migration', () => {
@@ -147,6 +149,24 @@ describe('migration failure', () => {
   });
 });
 
+describe('trending content migration', () => {
+  it('migrates trending content from chrome.storage to IndexedDB', async () => {
+    const items: TrendingItem[] = [
+      { url: 'https://a.com', title: 'A', domain: 'a.com', topics: ['tech'] },
+      { url: 'https://b.com', title: 'B', domain: 'b.com', topics: ['news'] },
+    ];
+    await trendingContent.setValue(items);
+
+    await migrateFromChromeStorage();
+
+    expect(await count('trendingContent')).toBe(2);
+    const all = await getAll('trendingContent');
+    expect(all[0]!.url).toBe('https://a.com');
+    expect(all[0]!.addedAt).toBeGreaterThan(0);
+    expect(await trendingContent.getValue()).toEqual([]);
+  });
+});
+
 describe('empty source', () => {
   it('does nothing when chrome.storage is empty', async () => {
     await migrateFromChromeStorage();
@@ -154,5 +174,6 @@ describe('empty source', () => {
     expect(await count('history')).toBe(0);
     expect(await count('embeddings')).toBe(0);
     expect(await count('feedback')).toBe(0);
+    expect(await count('trendingContent')).toBe(0);
   });
 });

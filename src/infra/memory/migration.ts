@@ -4,6 +4,7 @@ import {
   recommendationHistory,
   userEmbedding,
   feedbackScores,
+  trendingContent,
   memoryBackend,
 } from '../storage/settings.ts';
 import type {
@@ -11,9 +12,10 @@ import type {
   FeedbackRecord,
   HistoryRecord,
   SignalRecord,
+  TrendingContentRecord,
 } from './stores.ts';
 import type { UserSignal } from '../messaging/contracts.ts';
-import type { HistoryEntry } from '../recommendation/candidate-gen.ts';
+import type { HistoryEntry, TrendingItem } from '../recommendation/candidate-gen.ts';
 import type { TopicVector } from '../recommendation/user-embedding.ts';
 import { createLogger } from '../logging/logger.ts';
 
@@ -32,6 +34,7 @@ export async function migrateFromChromeStorage(): Promise<void> {
     await migrateHistory();
     await migrateEmbedding();
     await migrateFeedback();
+    await migrateTrendingContent();
     log.info('migration complete');
   } catch (err) {
     log.error('migration failed, will retry on next startup', err);
@@ -134,8 +137,31 @@ async function migrateFeedback(): Promise<void> {
   }
 }
 
+async function migrateTrendingContent(): Promise<void> {
+  if ((await count('trendingContent')) > 0) return;
+
+  const items: TrendingItem[] = await trendingContent.getValue();
+  if (items.length === 0) return;
+
+  const now = Date.now();
+  const records: TrendingContentRecord[] = items.map((item) => ({
+    url: item.url,
+    title: item.title,
+    domain: item.domain,
+    topics: item.topics,
+    addedAt: now,
+  }));
+
+  await writeBatched('trendingContent', records);
+  const written = await count('trendingContent');
+  if (written === records.length) {
+    await trendingContent.setValue([]);
+    log.info('migrated trending content', { count: written });
+  }
+}
+
 async function writeBatched<T>(
-  storeName: 'signals' | 'history' | 'feedback',
+  storeName: 'signals' | 'history' | 'feedback' | 'trendingContent',
   records: T[],
 ): Promise<void> {
   for (let i = 0; i < records.length; i += BATCH_SIZE) {

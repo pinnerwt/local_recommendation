@@ -7,6 +7,7 @@ import type {
   TemporalPatternRecord,
   FeedbackRecord,
   EmbeddingRecord,
+  TrendingContentRecord,
   StoreName,
 } from './stores.ts';
 import { STORE_NAMES, DB_VERSION } from './stores.ts';
@@ -15,6 +16,7 @@ import {
   recommendationHistory,
   userEmbedding,
   feedbackScores,
+  trendingContent as trendingContentStorage,
   syncMetadata,
   domainWhitelist,
   domainBlacklist,
@@ -38,6 +40,7 @@ export interface ExportedData {
   temporalPatterns: TemporalPatternRecord[];
   feedback: FeedbackRecord[];
   embeddings: EmbeddingRecord[];
+  trendingContent: TrendingContentRecord[];
   chromeStorage?: Record<string, unknown>;
 }
 
@@ -56,6 +59,7 @@ export async function exportAllData(): Promise<ExportedData> {
   const temporalPatterns = await getAll('temporalPatterns');
   const feedback = await getAll('feedback');
   const embeddings = await getAll('embeddings');
+  const trendingContentRecords = await getAll('trendingContent');
 
   const chromeStorage: Record<string, unknown> = {};
   try {
@@ -77,6 +81,7 @@ export async function exportAllData(): Promise<ExportedData> {
         temporalPatterns: temporalPatterns.length,
         feedback: feedback.length,
         embeddings: embeddings.length,
+        trendingContent: trendingContentRecords.length,
       },
     },
     signals,
@@ -85,6 +90,7 @@ export async function exportAllData(): Promise<ExportedData> {
     temporalPatterns,
     feedback,
     embeddings,
+    trendingContent: trendingContentRecords,
     chromeStorage,
   };
 }
@@ -198,6 +204,10 @@ export async function importData(
           } catch { failed++; }
         }
         break;
+      case 'trendingContent':
+        await bulkPut('trendingContent', records as TrendingContentRecord[]);
+        imported += records.length;
+        break;
     }
   }
 
@@ -217,6 +227,7 @@ export async function deleteAllData(
     await recommendationHistory.setValue([]);
     await userEmbedding.setValue(undefined);
     await feedbackScores.setValue({});
+    await trendingContentStorage.setValue([]);
   } catch {}
 
   if (includeCloud) {

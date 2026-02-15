@@ -9,7 +9,6 @@ import {
   muteUntil,
   tokenUsageRecords,
   extractionPlanCache,
-  trendingContent,
   recommendationCheckpoint,
   scorerCheckpoint,
   backendUrl,
@@ -41,7 +40,7 @@ import type { TopicVector } from '../recommendation/user-embedding.ts';
 import { getAll, clear, bulkPut, count } from '../memory/db.ts';
 import { safePut } from '../memory/fallback.ts';
 import { query } from '../memory/query.ts';
-import type { SignalRecord, HistoryRecord, EmbeddingRecord, FeedbackRecord, TemporalPatternRecord } from '../memory/stores.ts';
+import type { SignalRecord, HistoryRecord, EmbeddingRecord, FeedbackRecord, TemporalPatternRecord, TrendingContentRecord } from '../memory/stores.ts';
 
 async function incrementSyncPendingChanges(n: number): Promise<void> {
   try {
@@ -319,11 +318,28 @@ export async function getLatestEmbedding(): Promise<EmbeddingRecord | undefined>
 }
 
 export async function getTrendingContent(): Promise<TrendingItem[]> {
-  return trendingContent.getValue();
+  const records = await getAll('trendingContent');
+  return records.map((r) => ({
+    url: r.url,
+    title: r.title,
+    domain: r.domain,
+    topics: r.topics,
+  }));
 }
 
 export async function setTrendingContent(items: TrendingItem[]): Promise<void> {
-  await trendingContent.setValue(items);
+  await clear('trendingContent');
+  const now = Date.now();
+  const records: TrendingContentRecord[] = items.map((item) => ({
+    url: item.url,
+    title: item.title,
+    domain: item.domain,
+    topics: item.topics,
+    addedAt: now,
+  }));
+  if (records.length > 0) {
+    await bulkPut('trendingContent', records);
+  }
 }
 
 export async function getFeedbackScores(): Promise<Record<string, number>> {

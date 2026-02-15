@@ -9,6 +9,8 @@ import {
   resetFallback,
   getStorageMode,
   getBufferSize,
+  enterFallbackMode,
+  isQuotaError,
 } from './fallback.ts';
 import type { SignalRecord } from './stores.ts';
 
@@ -97,7 +99,6 @@ describe('flush after writes', () => {
 describe('fallback mode transitions', () => {
   it('buffer overflow caps at BUFFER_LIMIT and drops oldest entries', async () => {
     resetFallback();
-
     const signals = Array.from({ length: 1005 }, (_, i) => makeSignal(i));
     await safeBulkPut('signals', signals);
     expect(await count('signals')).toBe(1005);
@@ -107,54 +108,91 @@ describe('fallback mode transitions', () => {
     resetFallback();
     expect(getStorageMode()).toBe('indexeddb');
     expect(getBufferSize()).toBe(0);
-
     const result = await flush();
     expect(result).toBe(true);
     expect(getStorageMode()).toBe('indexeddb');
   });
 });
 
-describe('QuotaExceededError detection', () => {
-  it('isQuotaError matches DOMException with QuotaExceededError name', () => {
-    const source = Bun.file(import.meta.dir + '/fallback.ts').text();
-    void source.then((text) => {
-      expect(text).toContain("err instanceof DOMException && err.name === 'QuotaExceededError'");
-      expect(text).toContain("err.message.includes('quota')");
-    });
+describe('isQuotaError', () => {
+  it('returns true for DOMException with QuotaExceededError name', () => {
+    const err = new DOMException('Storage quota exceeded', 'QuotaExceededError');
+    expect(isQuotaError(err)).toBe(true);
   });
 
-  it('safePut returns null and buffers when in memory-buffer mode', async () => {
-    resetFallback();
+  it('returns true for Error with quota in message', () => {
+    const err = new Error('The quota has been exceeded');
+    expect(isQuotaError(err)).toBe(true);
+  });
+
+  it('returns false for unrelated DOMException', () => {
+    const err = new DOMException('Not found', 'NotFoundError');
+    expect(isQuotaError(err)).toBe(false);
+  });
+
+  it('returns false for generic Error without quota mention', () => {
+    const err = new Error('Something went wrong');
+    expect(isQuotaError(err)).toBe(false);
+  });
+
+  it('returns false for non-Error values', () => {
+    expect(isQuotaError('string error')).toBe(false);
+    expect(isQuotaError(null)).toBe(false);
+    expect(isQuotaError(undefined)).toBe(false);
+  });
+});
+
+describe('enterFallbackMode', () => {
+  it('transitions storageMode to memory-buffer', () => {
+    expect(getStorageMode()).toBe('indexeddb');
+    enterFallbackMode();
+    expect(getStorageMode()).toBe('memory-buffer');
+  });
+
+  it('safePut buffers records when in memory-buffer mode', async () => {
     await safePut('signals', makeSignal(1));
     expect(await count('signals')).toBe(1);
-    expect(getStorageMode()).toBe('indexeddb');
+
+    enterFallbackMode();
+    expect(getStorageMode()).toBe('memory-buffer');
+
+    const key = await safePut('signals', makeSignal(2));
+    expect(key).toBeNull();
+    expect(getBufferSize()).toBe(1);
+    expect(await count('signals')).toBe(1);
+  });
+
+  it('safeBulkPut buffers all records when in memory-buffer mode', async () => {
+    enterFallbackMode();
+
+    const signals = Array.from({ length: 5 }, (_, i) => makeSignal(i));
+    await safeBulkPut('signals', signals);
+
+    expect(getBufferSize()).toBe(5);
+    expect(await count('signals')).toBe(0);
+  });
+
+  it('flush drains buffer back to IndexedDB and restores indexeddb mode', async () => {
+    enterFallbackMode();
+
+    await safePut('signals', makeSignal(1));
+    await safePut('signals', makeSignal(2));
+    expect(getBufferSize()).toBe(2);
+    expect(getStorageMode()).toBe('memory-buffer');
+
+    const flushed = await flush();
+    expect(flushed).toBe(true);
     expect(getBufferSize()).toBe(0);
-  });
-
-  it('flush drains buffer and returns to indexeddb mode', async () => {
-    resetFallback();
-    const result = await flush();
-    expect(result).toBe(true);
     expect(getStorageMode()).toBe('indexeddb');
-    expect(getBufferSize()).toBe(0);
+    expect(await count('signals')).toBe(2);
   });
 
-  it('enterFallbackMode triggers immediate cleanup and schedules flush', () => {
-    const source = Bun.file(import.meta.dir + '/fallback.ts').text();
-    void source.then((text) => {
-      expect(text).toContain('void triggerImmediateCleanup()');
-      expect(text).toContain('scheduleFlush()');
-    });
-  });
-});
-
-describe('buffer overflow behavior', () => {
-  it('overflow triggers warning and drops oldest (implementation verified)', () => {
-    const source = Bun.file(import.meta.dir + '/fallback.ts').text();
-    void source.then((text) => {
-      expect(text).toContain("log.warn('buffer overflow, dropping oldest records'");
-      expect(text).toContain('buffer.splice(0, buffer.length - BUFFER_LIMIT)');
-    });
+  it('buffer overflow drops oldest records when exceeding 1000', () => {
+    enterFallbackMode();
+    for (let i = 0; i < 1050; i++) {
+      void safePut('signals', makeSignal(i));
+    }
+    expect(getBufferSize()).toBeLessThanOrEqual(1000);
   });
 });
 

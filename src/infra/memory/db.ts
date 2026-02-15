@@ -67,6 +67,13 @@ export async function openDatabase(): Promise<IDBPDatabase<MemoryDBSchema>> {
         embeddings.createIndex('by-createdAt', 'createdAt');
         embeddings.createIndex('by-updatedAt', 'updatedAt');
       }
+
+      if (!db.objectStoreNames.contains('trendingContent')) {
+        const trending = db.createObjectStore('trendingContent', {
+          keyPath: 'url',
+        });
+        trending.createIndex('by-addedAt', 'addedAt');
+      }
     },
   });
   } catch (err) {
