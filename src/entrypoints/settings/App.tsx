@@ -661,6 +661,8 @@ function DataManagementUI() {
   );
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [includeCloud, setIncludeCloud] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -676,11 +678,19 @@ function DataManagementUI() {
     })();
   }, []);
 
+  const totalRecords = ALL_STORES.reduce((sum, store) => sum + (stats[store] ?? 0), 0);
+
   return (
     <div style={styles.fieldGroup}>
       <p style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' as const, letterSpacing: '0.05em', margin: '0 0 8px 0' }}>
         Storage Usage
       </p>
+      <div style={{ display: 'flex', gap: 24, marginBottom: 12 }}>
+        <div>
+          <span style={styles.statLabel}>Total Records</span>
+          <span style={styles.statValue}>{totalRecords.toLocaleString()}</span>
+        </div>
+      </div>
       <table style={styles.table}>
         <thead>
           <tr>
@@ -697,6 +707,11 @@ function DataManagementUI() {
           ))}
         </tbody>
       </table>
+      {totalRecords > 1000 && (
+        <p style={{ fontSize: 12, color: '#6b7280', margin: '8px 0 0 0' }}>
+          💡 Run cleanup to free space
+        </p>
+      )}
 
       <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
         <button
@@ -796,64 +811,110 @@ function DataManagementUI() {
         </div>
         <button
           type="button"
-          onClick={async () => {
-            const msg = includeCloud
-              ? 'This will permanently delete ALL local and cloud data. Are you sure?'
-              : 'This will permanently delete ALL local data. Are you sure?';
-            if (!window.confirm(msg)) return;
-            await depsRef.current.deleteAllData(includeCloud);
-            const refreshed = await depsRef.current.getStorageStats();
-            setStats(refreshed);
-          }}
+          onClick={() => setDeleteConfirmOpen(true)}
           style={styles.buttonDanger}
         >
           Delete All Local Data
         </button>
       </div>
 
-      {subscriptionTier !== 'free' && syncStatus && (
-        <div style={{ marginTop: 16, borderTop: '1px solid #f3f4f6', paddingTop: 12 }}>
-          <p style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' as const, letterSpacing: '0.05em', margin: '0 0 8px 0' }}>
-            Sync Status
+      {deleteConfirmOpen && (
+        <div style={{ marginTop: 12, padding: 12, border: '1px solid #dc2626', borderRadius: 6, backgroundColor: '#fef2f2' }}>
+          <p style={{ fontSize: 13, fontWeight: 500, color: '#991b1b', margin: '0 0 8px 0' }}>
+            This will permanently delete all your browsing data, signals, and embeddings. This cannot be undone.
           </p>
-          <div style={{ display: 'flex', gap: 24, marginBottom: 8 }}>
-            <div>
-              <span style={styles.statLabel}>State</span>
-              <span style={{ fontSize: 13, fontWeight: 600, color: syncStatus.state === 'synced' ? '#16a34a' : '#f59e0b' }}>
-                {syncStatus.state}
-              </span>
-            </div>
-            <div>
-              <span style={styles.statLabel}>Pending</span>
-              <span style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>
-                {syncStatus.pendingChanges}
-              </span>
-            </div>
-            {syncStatus.lastSyncTime && (
-              <div>
-                <span style={styles.statLabel}>Last Sync</span>
-                <span style={{ fontSize: 13, color: '#374151' }}>
-                  {new Date(syncStatus.lastSyncTime).toLocaleString()}
-                </span>
-              </div>
-            )}
+          <label style={{ display: 'flex', flexDirection: 'column' as const, gap: 4, fontSize: 13, color: '#374151', marginBottom: 8 }}>
+            Type "DELETE" to confirm:
+            <input
+              type="text"
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              placeholder="DELETE"
+              style={styles.input}
+            />
+          </label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              onClick={async () => {
+                await depsRef.current.deleteAllData(includeCloud);
+                const refreshed = await depsRef.current.getStorageStats();
+                setStats(refreshed);
+                setDeleteConfirmOpen(false);
+                setDeleteConfirmText('');
+              }}
+              disabled={deleteConfirmText !== 'DELETE'}
+              style={{
+                ...styles.buttonDanger,
+                opacity: deleteConfirmText === 'DELETE' ? 1 : 0.5,
+                cursor: deleteConfirmText === 'DELETE' ? 'pointer' : 'not-allowed',
+              }}
+            >
+              Confirm Delete
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteConfirmOpen(false);
+                setDeleteConfirmText('');
+              }}
+              style={styles.buttonSmall}
+            >
+              Cancel
+            </button>
           </div>
-          {syncStatus.lastError && (
-            <p style={{ fontSize: 12, color: '#dc2626', margin: '0 0 8px 0' }}>{syncStatus.lastError}</p>
-          )}
-          <button
-            type="button"
-            onClick={async () => {
-              await depsRef.current.triggerSync();
-              const updated = await depsRef.current.getSyncStatus();
-              setSyncStatus(updated);
-            }}
-            style={styles.buttonPrimary}
-          >
-            Sync Now
-          </button>
         </div>
       )}
+
+      <div style={{ marginTop: 16, borderTop: '1px solid #f3f4f6', paddingTop: 12 }}>
+        {subscriptionTier === 'free' ? (
+          <p style={{ fontSize: 13, color: '#6b7280', margin: 0 }}>
+            Cloud sync is available for premium subscribers.
+          </p>
+        ) : syncStatus ? (
+          <>
+            <p style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' as const, letterSpacing: '0.05em', margin: '0 0 8px 0' }}>
+              Sync Status
+            </p>
+            <div style={{ display: 'flex', gap: 24, marginBottom: 8 }}>
+              <div>
+                <span style={styles.statLabel}>State</span>
+                <span style={{ fontSize: 13, fontWeight: 600, color: syncStatus.state === 'synced' ? '#16a34a' : '#f59e0b' }}>
+                  {syncStatus.state}
+                </span>
+              </div>
+              <div>
+                <span style={styles.statLabel}>Pending</span>
+                <span style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>
+                  {syncStatus.pendingChanges}
+                </span>
+              </div>
+              {syncStatus.lastSyncTime && (
+                <div>
+                  <span style={styles.statLabel}>Last Sync</span>
+                  <span style={{ fontSize: 13, color: '#374151' }}>
+                    {new Date(syncStatus.lastSyncTime).toLocaleString()}
+                  </span>
+                </div>
+              )}
+            </div>
+            {syncStatus.lastError && (
+              <p style={{ fontSize: 12, color: '#dc2626', margin: '0 0 8px 0' }}>{syncStatus.lastError}</p>
+            )}
+            <button
+              type="button"
+              onClick={async () => {
+                await depsRef.current.triggerSync();
+                const updated = await depsRef.current.getSyncStatus();
+                setSyncStatus(updated);
+              }}
+              style={styles.buttonPrimary}
+            >
+              Sync Now
+            </button>
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }

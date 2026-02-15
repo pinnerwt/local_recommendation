@@ -157,6 +157,22 @@ describe('batch cleanup', () => {
   });
 });
 
+describe('cleanup logging', () => {
+  it('logs deletion counts per store without errors', async () => {
+    const now = Date.now();
+    const oldTs = now - (RETENTION_DAYS.signals + 1) * 24 * 60 * 60 * 1000;
+
+    for (let i = 0; i < 5; i++) {
+      await put('signals', { type: 'dwell', url: `https://e${i}.com`, domain: `e${i}.com`, value: 1, timestamp: oldTs });
+    }
+    await put('signals', { type: 'dwell', url: 'https://keep.com', domain: 'keep.com', value: 1, timestamp: now });
+
+    await runCleanup();
+
+    expect(await count('signals')).toBe(1);
+  });
+});
+
 describe('cleanup is safe on empty stores', () => {
   it('does nothing when all stores are empty', async () => {
     await runCleanup();
@@ -164,5 +180,52 @@ describe('cleanup is safe on empty stores', () => {
     expect(await count('history')).toBe(0);
     expect(await count('feedback')).toBe(0);
     expect(await count('embeddings')).toBe(0);
+  });
+});
+
+describe('quota warning at 70%', () => {
+  it('warns and reduces retention at 70% quota', async () => {
+    const now = Date.now();
+    const oldTs = now - (RETENTION_DAYS.signals + 1) * 24 * 60 * 60 * 1000;
+    const recentTs = now - 1 * 24 * 60 * 60 * 1000;
+
+    await put('signals', { type: 'dwell', url: 'https://old.com', domain: 'old.com', value: 1, timestamp: oldTs });
+    await put('signals', { type: 'dwell', url: 'https://new.com', domain: 'new.com', value: 1, timestamp: recentTs });
+
+    await runCleanup({ checkQuotaFn: async () => ({ usage: 700, quota: 1000, percentage: 70 }) });
+
+    expect(await count('signals')).toBe(1);
+    const remaining = await getAll('signals');
+    expect(remaining[0]!.url).toBe('https://new.com');
+  });
+
+  it('does not warn below 70%', async () => {
+    const now = Date.now();
+    for (let i = 0; i < 10; i++) {
+      await put('signals', { type: 'dwell', url: `https://s${i}.com`, domain: `s${i}.com`, value: 1, timestamp: now });
+    }
+
+    await runCleanup({ checkQuotaFn: async () => ({ usage: 600, quota: 1000, percentage: 60 }) });
+
+    expect(await count('signals')).toBe(10);
+  });
+
+  it('reduces retention on next cleanup cycle after 70% warning', async () => {
+    const now = Date.now();
+    const halfRetentionTs = now - (Math.floor(RETENTION_DAYS.signals / 2) + 1) * 24 * 60 * 60 * 1000;
+    const fullRetentionTs = now - (RETENTION_DAYS.signals + 1) * 24 * 60 * 60 * 1000;
+    const recentTs = now - 1 * 24 * 60 * 60 * 1000;
+
+    await put('signals', { type: 'dwell', url: 'https://old-full.com', domain: 'old-full.com', value: 1, timestamp: fullRetentionTs });
+    await put('signals', { type: 'dwell', url: 'https://old-half.com', domain: 'old-half.com', value: 1, timestamp: halfRetentionTs });
+    await put('signals', { type: 'dwell', url: 'https://new.com', domain: 'new.com', value: 1, timestamp: recentTs });
+
+    await runCleanup({ checkQuotaFn: async () => ({ usage: 700, quota: 1000, percentage: 70 }) });
+
+    await runCleanup({ checkQuotaFn: async () => ({ usage: 600, quota: 1000, percentage: 60 }) });
+
+    expect(await count('signals')).toBe(1);
+    const remaining = await getAll('signals');
+    expect(remaining[0]!.url).toBe('https://new.com');
   });
 });

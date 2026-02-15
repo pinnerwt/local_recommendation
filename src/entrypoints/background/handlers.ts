@@ -62,7 +62,7 @@ import {
   type ExportedData as ExportedDataType,
 } from '../../infra/memory/portability.ts';
 import type { StoreName } from '../../infra/memory/stores.ts';
-import { executeSyncCycle } from './sync-runner.ts';
+import { executeSyncCycle, deleteRemoteData } from './sync-runner.ts';
 import {
   isLicenseCacheValid,
   shouldRefreshLicense,
@@ -807,7 +807,10 @@ export function registerMessageHandlers(
   });
 
   register('deleteAllData', async ({ data }) => {
-    await deleteAllDataFn(data.includeCloud);
+    const remoteDelete = data.includeCloud
+      ? async () => { await deleteRemoteData(); }
+      : undefined;
+    await deleteAllDataFn(data.includeCloud, remoteDelete);
     return { deleted: true };
   });
 

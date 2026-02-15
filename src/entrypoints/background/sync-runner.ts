@@ -41,7 +41,7 @@ async function pullFromBackend(since: number): Promise<{ ok: boolean; data?: Pul
   return { ok: true, data };
 }
 
-async function deleteRemoteData(): Promise<{ ok: boolean }> {
+export async function deleteRemoteData(): Promise<{ ok: boolean }> {
   const backend = await getBackendUrl();
   const token = await getLicenseToken();
   if (!backend || !token) return { ok: false };
