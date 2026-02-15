@@ -463,6 +463,80 @@ describe('predictive-preload mount/unmount wiring', () => {
     expect(bubble?.style.display).toBe('none');
   });
 
+  it('mount with ExtractionPlan uses primaryLinkSelector for link extraction', async () => {
+    installDom(`
+      <main>
+        <a href="https://example.com/primary-1" class="story-link">Primary one</a>
+        <a href="https://example.com/nav-1">Nav link</a>
+        <a href="https://example.com/primary-2" class="story-link">Primary two</a>
+        <a href="https://example.com/footer-1">Footer link</a>
+      </main>
+    `);
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    ({ default: moduleUnderTest } = await import('./index.ts'));
+    moduleUnderTest.unmount();
+
+    sendMessageStub.mockResolvedValueOnce(
+      JSON.stringify([
+        { url: 'https://example.com/primary-1', title: 'Primary one', confidence: 0.9 },
+      ]),
+    ).mockResolvedValueOnce('Preview for primary one.');
+
+    const plan = {
+      version: 1,
+      domain: 'example.com',
+      selectors: {},
+      transforms: [],
+      contentSelector: 'body',
+      stripSelectors: [],
+      primaryLinkSelector: '.story-link',
+    };
+
+    moduleUnderTest.mount(container, plan);
+    await flushMicrotasks();
+
+    const firstPayload = sendMessageStub.mock.calls[0]?.[1] as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const userMessage = firstPayload.messages.find((m) => m.role === 'user');
+    const context = JSON.parse(userMessage?.content ?? '{}') as {
+      links: Array<{ url: string; text: string }>;
+    };
+
+    expect(context.links).toEqual([
+      { url: 'https://example.com/primary-1', text: 'Primary one' },
+      { url: 'https://example.com/primary-2', text: 'Primary two' },
+    ]);
+  });
+
+  it('mount without plan falls back to all a[href] links', async () => {
+    sendMessageStub
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
+        ]),
+      )
+      .mockResolvedValueOnce('Preview.');
+
+    moduleUnderTest.mount(container);
+    await flushMicrotasks();
+
+    const firstPayload = sendMessageStub.mock.calls[0]?.[1] as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const userMessage = firstPayload.messages.find((m) => m.role === 'user');
+    const context = JSON.parse(userMessage?.content ?? '{}') as {
+      links: Array<{ url: string; text: string }>;
+    };
+
+    expect(context.links).toEqual([
+      { url: 'https://example.com/next-1', text: 'Next one' },
+      { url: 'https://example.com/next-2', text: 'Next two' },
+    ]);
+  });
+
   it('unmount resets runtime refs by clearing cache for remount', async () => {
     sendMessageStub
       .mockResolvedValueOnce(

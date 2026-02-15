@@ -68,6 +68,12 @@ export interface ExtractionPlan {
   primaryLinkSelector: string;
 }
 
+/** Messages sent from sidebar to content script via chrome.tabs.sendMessage. */
+export type ContentScriptMessage =
+  | { type: 'enableBreathingLight' }
+  | { type: 'toggleVisualizer'; active: boolean }
+  | { type: 'refreshVisualizer' };
+
 export interface TokenUsage {
   featureId: string;
   inputTokens: number;

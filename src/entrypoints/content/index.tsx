@@ -17,7 +17,7 @@ import {
   type SignalReporter,
 } from '../../infra/recommendation/signal-collector.ts';
 import { mergeTogglesWithEntitlements } from '../../infra/subscription/license.ts';
-import type { ExtractionPlan, FeatureToggles } from '../../infra/messaging/contracts.ts';
+import type { ContentScriptMessage, ExtractionPlan, FeatureToggles } from '../../infra/messaging/contracts.ts';
 import type { SubscriptionStatus } from '../../infra/subscription/types.ts';
 
 export interface BootstrapDeps {
@@ -54,7 +54,7 @@ export function registerBreathingLightListener(): void {
   }
 
   breathingLightListenerRegistered = true;
-  chrome.runtime.onMessage.addListener((message, _sender, _sendResponse) => {
+  chrome.runtime.onMessage.addListener((message: ContentScriptMessage, _sender, _sendResponse) => {
     if (message?.type === 'enableBreathingLight') {
       void (async () => {
         const settings = await sendMessage('getSettings');

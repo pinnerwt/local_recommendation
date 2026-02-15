@@ -179,6 +179,25 @@ describe('FeatureRegistry', () => {
     expect(feature.mount).toHaveBeenCalledWith(container, undefined);
   });
 
+  it('passes ExtractionPlan to mount when provided', () => {
+    const container = { id: 'shadow-container' } as unknown as HTMLElement;
+    const feature = createMockFeature('test');
+    const plan = {
+      version: 1,
+      domain: 'example.com',
+      selectors: { title: '.headline' },
+      transforms: [],
+      contentSelector: 'article',
+      stripSelectors: ['.ads'],
+      primaryLinkSelector: '.story-link',
+    };
+
+    registry.register(feature);
+    registry.activateAll(container, defaultContext, undefined, plan);
+
+    expect(feature.mount).toHaveBeenCalledWith(container, plan);
+  });
+
   it('passes page context to shouldActivate', () => {
     const feature = createMockFeature('test');
 

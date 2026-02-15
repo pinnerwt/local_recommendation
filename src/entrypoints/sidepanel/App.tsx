@@ -14,6 +14,7 @@ import {
   type DomainState,
   type UIMessage,
 } from './chat-controller.ts';
+import type { ContentScriptMessage } from '../../infra/messaging/contracts.ts';
 import { parseExtractionPlanBlocks, type PlanBlock } from './plan-block-parser.ts';
 
 const FONT_STACK = '"DM Sans", "Outfit", "Source Sans 3", system-ui, sans-serif';
@@ -335,7 +336,8 @@ export default function App() {
       const tab = tabs[0];
       if (!tab?.id) return;
       const newState = !visualizerActive;
-      await chrome.tabs.sendMessage(tab.id, { type: 'toggleVisualizer', active: newState });
+      const msg: ContentScriptMessage = { type: 'toggleVisualizer', active: newState };
+      await chrome.tabs.sendMessage(tab.id, msg);
       setVisualizerActive(newState);
     } catch { /* tab might not have content script */ }
   }
@@ -355,7 +357,8 @@ export default function App() {
         const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
         const tab = tabs[0];
         if (tab?.id) {
-          await chrome.tabs.sendMessage(tab.id, { type: 'refreshVisualizer' });
+          const refreshMsg: ContentScriptMessage = { type: 'refreshVisualizer' };
+          await chrome.tabs.sendMessage(tab.id, refreshMsg);
         }
       } catch { /* ignore - tab might not have content script */ }
     } catch {

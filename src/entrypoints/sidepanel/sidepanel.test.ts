@@ -303,6 +303,90 @@ describe('setupTabListeners', () => {
   });
 });
 
+describe('plan generation button logic', () => {
+  it('button should be disabled when domain is null', async () => {
+    const deps = {
+      queryActiveTab: mock(async () => []),
+      isDomainWhitelisted: mock(async () => false),
+      isDomainMuted: mock(async () => false),
+    };
+    const state = await loadDomainState(deps);
+    const disabled = !state.domain;
+    expect(disabled).toBe(true);
+  });
+
+  it('button should be disabled on unsupported page', async () => {
+    const deps = {
+      queryActiveTab: mock(async () => [{ url: 'chrome://settings' }]),
+      isDomainWhitelisted: mock(async () => false),
+      isDomainMuted: mock(async () => false),
+    };
+    const state = await loadDomainState(deps);
+    const disabled = !state.domain || state.reason === 'unsupported-page';
+    expect(disabled).toBe(true);
+    expect(state.reason).toBe('unsupported-page');
+  });
+
+  it('button should be enabled on valid HTTP page', async () => {
+    const deps = {
+      queryActiveTab: mock(async () => [{ url: 'https://example.com/page' }]),
+      isDomainWhitelisted: mock(async () => true),
+      isDomainMuted: mock(async () => false),
+    };
+    const state = await loadDomainState(deps);
+    const disabled = !state.domain || state.reason === 'unsupported-page';
+    expect(disabled).toBe(false);
+    expect(state.domain).toBe('example.com');
+  });
+});
+
+describe('extraction plan block apply logic', () => {
+  it('merging parsed block fields with existing plan produces correct result', () => {
+    const currentPlan = {
+      version: 1,
+      domain: 'example.com',
+      selectors: { title: 'h1' },
+      transforms: [],
+      contentSelector: 'article',
+      stripSelectors: ['.nav'],
+      primaryLinkSelector: '.old-selector',
+    };
+    const blockParsed = { primaryLinkSelector: '.new-selector > a' };
+
+    const merged = { ...currentPlan, ...blockParsed };
+
+    expect(merged.primaryLinkSelector).toBe('.new-selector > a');
+    expect(merged.domain).toBe('example.com');
+    expect(merged.selectors).toEqual({ title: 'h1' });
+  });
+
+  it('merging with null current plan uses block fields only', () => {
+    const currentPlan = null;
+    const blockParsed = { primaryLinkSelector: '.result > a', version: 1, domain: 'test.com' };
+
+    const merged = { ...(currentPlan ?? {}), ...blockParsed };
+
+    expect(merged.primaryLinkSelector).toBe('.result > a');
+    expect(merged.domain).toBe('test.com');
+  });
+
+  it('block with parsed null indicates invalid JSON and should trigger error', () => {
+    const { parseExtractionPlanBlocks } = require('./plan-block-parser.ts') as typeof import('./plan-block-parser.ts');
+    const blocks = parseExtractionPlanBlocks('```extraction-plan\n{invalid json}\n```');
+
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]!.parsed).toBeNull();
+  });
+
+  it('block with valid JSON has non-null parsed', () => {
+    const { parseExtractionPlanBlocks } = require('./plan-block-parser.ts') as typeof import('./plan-block-parser.ts');
+    const blocks = parseExtractionPlanBlocks('```extraction-plan\n{"primaryLinkSelector": ".result > a"}\n```');
+
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]!.parsed).toEqual({ primaryLinkSelector: '.result > a' });
+  });
+});
+
 describe('ChatController', () => {
   let controller: ChatController;
   let saveSessionMock: ReturnType<typeof mock>;

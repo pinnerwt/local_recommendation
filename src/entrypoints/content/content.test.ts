@@ -7,7 +7,7 @@ import { SignalCollector } from '../../infra/recommendation/signal-collector.ts'
 import { mergeTogglesWithEntitlements } from '../../infra/subscription/license.ts';
 import type { SubscriptionStatus } from '../../infra/subscription/types.ts';
 
-const sendMessageMock = mock(async () => ({
+const sendMessageMock = mock<(...args: unknown[]) => Promise<unknown>>(async () => ({
   llm: { url: 'https://api.openai.com/v1', apiKey: 'sk-test', model: 'gpt-4o' },
   breathingLightColor: '#4A90D9',
   breathingLightEnabled: true,
@@ -49,6 +49,22 @@ mock.module('../../infra/performance/measure.ts', () => ({
   _getBuffer: () => [],
   _clearBuffer: () => {},
   _flushBuffer: async () => {},
+}));
+
+const activateOverlaysMock = mock(() => {});
+const deactivateOverlaysMock = mock(() => {});
+const isVisualizerActiveMock = mock(() => false);
+
+mock.module('../../features/extraction-plan-visualizer/index.ts', () => ({
+  activateOverlays: activateOverlaysMock,
+  deactivateOverlays: deactivateOverlaysMock,
+  isVisualizerActive: isVisualizerActiveMock,
+  default: {
+    id: 'extraction-plan-visualizer',
+    shouldActivate: () => false,
+    mount: () => {},
+    unmount: () => {},
+  },
 }));
 
 type BootstrapDeps = {
@@ -455,48 +471,128 @@ describe('content bootstrap', () => {
     expect(typeof (activateCall!.meta as Record<string, unknown>).featureCount).toBe('number');
   });
 
-  it('enables breathing light when enableBreathingLight message is received', async () => {
-    let messageHandler:
-      | ((
-          message: unknown,
-          sender: chrome.runtime.MessageSender,
-          sendResponse: (response?: unknown) => void,
-        ) => unknown)
-      | undefined;
-    const addListener = mock(
-      (
-        handler: (
-          message: unknown,
-          sender: chrome.runtime.MessageSender,
-          sendResponse: (response?: unknown) => void,
-        ) => unknown,
-      ) => {
+  describe('message listener', () => {
+    type MessageHandler = (
+      message: unknown,
+      sender: chrome.runtime.MessageSender,
+      sendResponse: (response?: unknown) => void,
+    ) => unknown;
+
+    let messageHandler: MessageHandler;
+    let captured = false;
+
+    function ensureHandler() {
+      if (captured) return;
+      captured = true;
+
+      const addListener = mock((handler: MessageHandler) => {
         messageHandler = handler;
-      },
-    );
-    (globalThis as Record<string, unknown>).chrome = {
-      ...(globalThis as Record<string, unknown>).chrome as object,
-      runtime: {
-        ...chrome.runtime,
-        onMessage: {
-          addListener,
-          removeListener: () => {},
-          hasListener: () => false,
+      });
+      (globalThis as Record<string, unknown>).chrome = {
+        ...(globalThis as Record<string, unknown>).chrome as object,
+        runtime: {
+          ...chrome.runtime,
+          onMessage: {
+            addListener,
+            removeListener: () => {},
+            hasListener: () => false,
+          },
         },
-      },
-    };
+      };
 
-    expect(registerBreathingLightListener).toBeDefined();
-    registerBreathingLightListener?.();
-    expect(addListener).toHaveBeenCalledTimes(1);
+      expect(registerBreathingLightListener).toBeDefined();
+      registerBreathingLightListener?.();
+      expect(addListener).toHaveBeenCalledTimes(1);
+    }
 
-    messageHandler?.({ type: 'enableBreathingLight' }, {} as chrome.runtime.MessageSender, () => {});
+    beforeEach(() => {
+      ensureHandler();
+      activateOverlaysMock.mockReset();
+      deactivateOverlaysMock.mockReset();
+      isVisualizerActiveMock.mockReset();
+      isVisualizerActiveMock.mockReturnValue(false);
+      Object.defineProperty(globalThis, 'location', {
+        value: { href: 'https://example.com/page' },
+        configurable: true,
+      });
+    });
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    it('enables breathing light when enableBreathingLight message is received', async () => {
+      messageHandler({ type: 'enableBreathingLight' }, {} as chrome.runtime.MessageSender, () => {});
 
-    expect(sendMessageMock).toHaveBeenCalledWith('getSettings');
-    expect(breathingLightCtorMock).toHaveBeenCalledWith('#4A90D9');
-    expect(enableBreathingLightMock).toHaveBeenCalledTimes(1);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(sendMessageMock).toHaveBeenCalledWith('getSettings');
+      expect(breathingLightCtorMock).toHaveBeenCalledWith('#4A90D9');
+      expect(enableBreathingLightMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('activates overlays with plan when toggleVisualizer active message is received', async () => {
+      const plan: ExtractionPlan = {
+        version: 1,
+        domain: 'example.com',
+        selectors: { title: '.title' },
+        transforms: [],
+        contentSelector: 'body',
+        stripSelectors: [],
+        primaryLinkSelector: '.story > a',
+      };
+      sendMessageMock.mockResolvedValue(plan);
+
+      messageHandler({ type: 'toggleVisualizer', active: true }, {} as chrome.runtime.MessageSender, () => {});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(sendMessageMock).toHaveBeenCalledWith('getExtractionPlan', { domain: 'example.com' });
+      expect(activateOverlaysMock).toHaveBeenCalledWith(plan);
+    });
+
+    it('deactivates overlays when toggleVisualizer inactive message is received', async () => {
+      messageHandler({ type: 'toggleVisualizer', active: false }, {} as chrome.runtime.MessageSender, () => {});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(deactivateOverlaysMock).toHaveBeenCalledTimes(1);
+      expect(activateOverlaysMock).not.toHaveBeenCalled();
+    });
+
+    it('falls back to activateOverlays without plan when getExtractionPlan fails', async () => {
+      sendMessageMock.mockRejectedValue(new Error('network error'));
+
+      messageHandler({ type: 'toggleVisualizer', active: true }, {} as chrome.runtime.MessageSender, () => {});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(activateOverlaysMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('refreshes overlays when refreshVisualizer is received and visualizer is active', async () => {
+      const plan: ExtractionPlan = {
+        version: 1,
+        domain: 'example.com',
+        selectors: { title: '.title' },
+        transforms: [],
+        contentSelector: 'body',
+        stripSelectors: [],
+        primaryLinkSelector: '.story > a',
+      };
+      sendMessageMock.mockResolvedValue(plan);
+      isVisualizerActiveMock.mockReturnValue(true);
+
+      messageHandler({ type: 'refreshVisualizer' }, {} as chrome.runtime.MessageSender, () => {});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(isVisualizerActiveMock).toHaveBeenCalledTimes(1);
+      expect(sendMessageMock).toHaveBeenCalledWith('getExtractionPlan', { domain: 'example.com' });
+      expect(activateOverlaysMock).toHaveBeenCalledWith(plan);
+    });
+
+    it('does not refresh overlays when refreshVisualizer is received but visualizer is inactive', async () => {
+      isVisualizerActiveMock.mockReturnValue(false);
+
+      messageHandler({ type: 'refreshVisualizer' }, {} as chrome.runtime.MessageSender, () => {});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(isVisualizerActiveMock).toHaveBeenCalledTimes(1);
+      expect(activateOverlaysMock).not.toHaveBeenCalled();
+    });
   });
 
   describe('extraction plan resolution', () => {

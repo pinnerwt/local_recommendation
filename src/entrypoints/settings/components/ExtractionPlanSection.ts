@@ -21,6 +21,8 @@ interface PlanShape {
   primaryLinkSelector?: string;
 }
 
+// primaryLinkSelector intentionally not required here — old cached plans without it are
+// valid in settings but treated as stale by the content script bootstrap (triggers regen).
 function hasRequiredFields(plan: unknown): plan is PlanShape {
   if (typeof plan !== 'object' || plan === null || Array.isArray(plan)) {
     return false;

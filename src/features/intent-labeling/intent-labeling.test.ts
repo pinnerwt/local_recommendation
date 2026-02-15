@@ -160,6 +160,88 @@ describe('batched scoring', () => {
   });
 });
 
+describe('intent labeling ExtractionPlan integration', () => {
+  let intentLabelingModule: (typeof import('./index.ts'))['default'];
+
+  beforeEach(async () => {
+    if (typeof globalThis.document === 'undefined') {
+      const { document: doc, window: win } = parseHTML('<!DOCTYPE html><html><body></body></html>');
+      globalThis.document = doc as unknown as Document;
+      globalThis.window = win as unknown as Window & typeof globalThis;
+    }
+    if (!intentLabelingModule) {
+      ({ default: intentLabelingModule } = await import('./index.ts'));
+    }
+    sendMessageMock.mockReset();
+    sendMessageMock.mockResolvedValue('[]');
+    intentLabelingModule.unmount();
+  });
+
+  it('uses plan.primaryLinkSelector for anchor selection when plan provided', async () => {
+    const { document, window } = parseHTML(`<!DOCTYPE html><html><body>
+      <main>
+        <a href="https://example.com/story-1" class="story-link">Story 1</a>
+        <a href="https://example.com/story-2" class="story-link">Story 2</a>
+        <a href="https://example.com/nav-1">Nav link</a>
+      </main>
+      ${Array.from({ length: 9 }, (_, i) => `<a href="https://example.com/extra-${i + 3}" class="story-link">Story ${i + 3}</a>`).join('')}
+    </body></html>`);
+    Object.assign(globalThis, {
+      document, window,
+      HTMLAnchorElement: window.HTMLAnchorElement,
+      HTMLElement: window.HTMLElement,
+      Element: window.Element,
+    });
+
+    const plan = {
+      version: 1,
+      domain: 'example.com',
+      selectors: {},
+      transforms: [],
+      contentSelector: 'body',
+      stripSelectors: [],
+      primaryLinkSelector: '.story-link',
+    };
+
+    intentLabelingModule.mount(document.body as unknown as HTMLElement, plan);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const badges = document.querySelectorAll('[data-intent-badge]');
+    expect(badges.length).toBe(11);
+
+    const navLink = document.querySelector('a[href="https://example.com/nav-1"]') as HTMLElement | null;
+    const navHasBadge = navLink?.nextElementSibling?.hasAttribute('data-intent-badge') ?? false;
+    expect(navHasBadge).toBe(false);
+  });
+
+  it('falls back to isMainContentLink when no plan provided', async () => {
+    const { document, window } = parseHTML(`<!DOCTYPE html><html><body>
+      <main>
+        ${Array.from({ length: 11 }, (_, i) => `<a href="https://example.com/${i + 1}">Link ${i + 1}</a>`).join('')}
+      </main>
+      <footer>
+        <a href="https://example.com/footer-1">Footer link</a>
+      </footer>
+    </body></html>`);
+    Object.assign(globalThis, {
+      document, window,
+      HTMLAnchorElement: window.HTMLAnchorElement,
+      HTMLElement: window.HTMLElement,
+      Element: window.Element,
+    });
+
+    intentLabelingModule.mount(document.body as unknown as HTMLElement);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const badges = document.querySelectorAll('[data-intent-badge]');
+    expect(badges.length).toBe(11);
+
+    const footerLink = document.querySelector('footer a') as HTMLElement | null;
+    const footerHasBadge = footerLink?.nextElementSibling?.hasAttribute('data-intent-badge') ?? false;
+    expect(footerHasBadge).toBe(false);
+  });
+});
+
 describe('intent labeling prompt context', () => {
   let intentLabelingModule: (typeof import('./index.ts'))['default'];
 
