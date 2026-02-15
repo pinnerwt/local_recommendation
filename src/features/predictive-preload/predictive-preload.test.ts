@@ -41,7 +41,6 @@ describe('Predictor', () => {
   beforeEach(() => {
     deps = {
       llmPredict: mock(async () => []),
-      getHistory: mock(async () => []),
     };
     predictor = new Predictor(deps);
   });
