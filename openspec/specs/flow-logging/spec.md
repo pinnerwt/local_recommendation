@@ -1,124 +1,55 @@
 ## ADDED Requirements
 
-### Requirement: Logger factory function creates component-scoped loggers
-The `createLogger` factory function SHALL accept a component tag string and return a frozen object with `debug`, `info`, `warn`, and `error` methods. Each method SHALL prepend the component tag, severity level, and timestamp to the log output.
+### Requirement: LLM history ring buffer tracks request/response pairs
+The storage layer SHALL define a `session:llmHistory` item of type `LlmHistoryEntry[]` with a fallback of `[]`. The ring buffer SHALL cap at 100 entries.
 
-#### Scenario: Creating a logger for a component
-- **WHEN** `createLogger('content:bootstrap')` is called
-- **THEN** it SHALL return an object with `debug`, `info`, `warn`, and `error` methods
-- **THEN** the returned object SHALL be frozen (immutable)
-
-#### Scenario: Logger methods produce structured console output
-- **WHEN** `log.info('features activated', { count: 3 })` is called on a logger with tag `content:bootstrap`
-- **THEN** `console.log` SHALL be called with a message matching the format `[INFO HH:MM:SS.mmm content:bootstrap] features activated {"count":3}`
-
-#### Scenario: Severity maps to correct console method
-- **WHEN** `log.debug(msg)` is called
-- **THEN** it SHALL use `console.debug`
-- **WHEN** `log.info(msg)` is called
-- **THEN** it SHALL use `console.log`
-- **WHEN** `log.warn(msg)` is called
-- **THEN** it SHALL use `console.warn`
-- **WHEN** `log.error(msg)` is called
-- **THEN** it SHALL use `console.error`
-
-#### Scenario: Logger accepts optional data parameter
-- **WHEN** a logger method is called with a message string and no data argument
-- **THEN** it SHALL log the message without trailing data
-- **WHEN** a logger method is called with a message string and a data argument (object, Error, or primitive)
-- **THEN** it SHALL append the serialized data after the message
-
-#### Scenario: Logger handles Error objects in data parameter
-- **WHEN** `log.error('failed', new Error('timeout'))` is called
-- **THEN** the output SHALL include the error message and stack trace
-
-### Requirement: Debug mode gates log output at debug, info, and warn levels
-The logger SHALL check an in-memory debug mode flag before emitting `debug`, `info`, and `warn` level logs. When debug mode is disabled, these levels SHALL short-circuit immediately. Error-level logs SHALL always emit regardless of debug mode.
-
-#### Scenario: Debug mode disabled suppresses debug/info/warn
-- **WHEN** debug mode is disabled (default)
-- **WHEN** `log.debug(msg)`, `log.info(msg)`, or `log.warn(msg)` is called
-- **THEN** no console output SHALL be produced
-- **THEN** the method SHALL return immediately with negligible overhead
-
-#### Scenario: Debug mode enabled allows all levels
-- **WHEN** debug mode is enabled
-- **WHEN** any logger method is called
-- **THEN** the log entry SHALL be emitted to the console
-
-#### Scenario: Error level always emits
-- **WHEN** debug mode is disabled
-- **WHEN** `log.error(msg)` is called
-- **THEN** `console.error` SHALL be called with the formatted message
-- **THEN** the entry SHALL also be appended to the session log buffer
-
-### Requirement: Debug mode flag is cached in memory and synchronized via storage watcher
-The logger module SHALL read the `local:debugMode` storage item once at initialization and maintain an in-memory boolean. It SHALL register a `storage.watch()` callback to update the flag when the user toggles debug mode in settings.
-
-#### Scenario: Initial state reads from storage
-- **WHEN** the logger module initializes
-- **THEN** it SHALL read `local:debugMode` and set the in-memory flag accordingly
-
-#### Scenario: Storage change updates in-memory flag
-- **WHEN** the user enables debug mode in settings (changing `local:debugMode` from `false` to `true`)
-- **THEN** the storage watcher SHALL update the in-memory flag to `true`
-- **THEN** subsequent `log.debug()` calls SHALL produce console output without requiring a page reload
-
-### Requirement: Debug mode storage item defined with default false
-The storage layer SHALL define a `local:debugMode` item of type `boolean` with a fallback value of `false`. The state store SHALL expose `getDebugMode()` and `setDebugMode()` functions.
-
-#### Scenario: debugMode storage item defined
+#### Scenario: llmHistory storage item defined
 - **WHEN** the storage module is loaded
-- **THEN** `local:debugMode` SHALL be defined via `storage.defineItem<boolean>` with `fallback: false`
+- **THEN** `session:llmHistory` SHALL be defined via `storage.defineItem<LlmHistoryEntry[]>` with `fallback: []`
 
-#### Scenario: getDebugMode returns current value
-- **WHEN** `getDebugMode()` is called
-- **THEN** it SHALL return the current value of `local:debugMode`
-
-#### Scenario: setDebugMode persists the value
-- **WHEN** `setDebugMode(true)` is called
-- **THEN** the `local:debugMode` storage item SHALL be updated to `true`
-
-### Requirement: Session storage ring buffer persists recent log entries
-The logger SHALL maintain a ring buffer of the last 500 log entries in `session:debugLogs`. Each entry SHALL include `level`, `component`, `message`, `data` (optional), and `timestamp`. The buffer SHALL use session storage so it auto-clears when the browser closes.
-
-#### Scenario: Log entries appended to ring buffer
-- **WHEN** debug mode is enabled and a log method is called
-- **THEN** a structured entry SHALL be appended to the `session:debugLogs` array
-
-#### Scenario: Ring buffer caps at 500 entries
-- **WHEN** the `session:debugLogs` array contains 500 entries
-- **WHEN** a new log entry is appended
-- **THEN** the oldest entry SHALL be removed to maintain a maximum of 500 entries
-
-#### Scenario: Error entries always persisted to ring buffer
-- **WHEN** debug mode is disabled
-- **WHEN** `log.error(msg)` is called
-- **THEN** the entry SHALL be appended to the ring buffer (even though debug/info/warn are suppressed)
+#### Scenario: Ring buffer caps at 100 entries
+- **WHEN** the `session:llmHistory` array contains 100 entries
+- **WHEN** a new entry is appended
+- **THEN** the oldest entry SHALL be removed to maintain a maximum of 100 entries
 
 #### Scenario: Session storage clears on browser close
 - **WHEN** the browser session ends
-- **THEN** all entries in `session:debugLogs` SHALL be cleared automatically by the browser's session storage lifecycle
+- **THEN** all entries in `session:llmHistory` SHALL be cleared automatically
 
-### Requirement: Component tag convention follows layer:module pattern
-Logger component tags SHALL follow the `layer:module` pattern. Recognized layers are `content`, `bg`, `sidebar`, `feature`, `settings`, and `infra`.
+### Requirement: LlmHistoryEntry type captures request, response, and diagnostics
+The system SHALL define an `LlmHistoryEntry` interface capturing the full context of an LLM call for debugging.
 
-#### Scenario: Content script tags
-- **WHEN** loggers are created for content script components
-- **THEN** they SHALL use tags `content:bootstrap` and `content:registry`
+#### Scenario: LlmHistoryEntry fields for successful call
+- **WHEN** an LLM completion succeeds
+- **THEN** the entry SHALL include: `featureId` (string), `model` (string), `messages` (array of role/content pairs truncated to 200 chars each), `response` (string truncated to 500 chars), `inputTokens` (number), `outputTokens` (number), `durationMs` (number), `timestamp` (number), `retryCount` (number, 0 for first-try success)
 
-#### Scenario: Background worker tags
-- **WHEN** loggers are created for background service worker components
-- **THEN** they SHALL use tags `bg:handlers`, `bg:stream`, `bg:alarms`, or `bg:icons`
+#### Scenario: LlmHistoryEntry fields for failed call
+- **WHEN** an LLM completion fails after all retry attempts
+- **THEN** the entry SHALL include all fields above plus `error` (string containing the error message)
+- **THEN** `response` SHALL be an empty string
+- **THEN** `retryCount` SHALL reflect the number of attempts made
 
-#### Scenario: Sidebar tags
-- **WHEN** loggers are created for side panel components
-- **THEN** they SHALL use tags `sidebar:domain`, `sidebar:chat`, or `sidebar:stream`
+### Requirement: LLM completion handler records history entries
+The background handler for `requestCompletion` SHALL append an `LlmHistoryEntry` to `session:llmHistory` after each LLM call (success or failure).
 
-#### Scenario: Feature tags
-- **WHEN** loggers are created for feature modules
-- **THEN** they SHALL use tags prefixed with `feature:` followed by the feature ID (e.g., `feature:predictive-preload`, `feature:web-summaries`)
+#### Scenario: Successful completion recorded
+- **WHEN** the `requestCompletion` handler completes a non-streaming LLM request successfully
+- **THEN** it SHALL append an `LlmHistoryEntry` to the ring buffer with the request messages (truncated), response (truncated), token counts, duration, model, feature ID, retry count, and timestamp
 
-#### Scenario: Infrastructure tags
-- **WHEN** loggers are created for infrastructure modules
-- **THEN** they SHALL use tags prefixed with `infra:` (e.g., `infra:llm`, `infra:storage`, `infra:subscription`)
+#### Scenario: Failed completion recorded
+- **WHEN** the `requestCompletion` handler fails after retries
+- **THEN** it SHALL append an `LlmHistoryEntry` with the error message, empty response, and the total retry count
+
+#### Scenario: Message content truncation
+- **WHEN** a message's content exceeds 200 characters
+- **THEN** it SHALL be truncated to 200 characters with "..." appended in the history entry
+- **WHEN** the response exceeds 500 characters
+- **THEN** it SHALL be truncated to 500 characters with "..." appended in the history entry
+
+### Requirement: Performance metrics storage item defined in storage layer
+The storage layer SHALL define a `session:performanceMetrics` item alongside the existing storage definitions in `src/infra/storage/settings.ts`.
+
+#### Scenario: performanceMetrics storage item co-located with other storage items
+- **WHEN** the storage module is loaded
+- **THEN** `session:performanceMetrics` SHALL be accessible from `src/infra/storage/settings.ts`
+- **THEN** it SHALL follow the same `storage.defineItem` pattern as `session:debugLogs`

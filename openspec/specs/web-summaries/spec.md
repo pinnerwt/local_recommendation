@@ -1,54 +1,25 @@
-## ADDED Requirements
-
-### Requirement: Multi-source topic summarization triggered by search queries
-The system SHALL detect when the user performs a web search and automatically summarize the top results into a consolidated brief. Summarization SHALL combine content from multiple sources into a coherent topic overview.
-
-#### Scenario: Search query triggers summarization
-- **WHEN** the user performs a search on a supported search engine (Google, Bing, DuckDuckGo)
-- **WHEN** the search domain is whitelisted
-- **THEN** the system SHALL extract the search query
-- **THEN** the system SHALL fetch and extract content from the top 5 search results
-- **THEN** the LLM SHALL generate a consolidated summary with citations
-
-#### Scenario: Summary includes citations to source pages
-- **WHEN** the summary is generated
-- **THEN** each bullet point or claim SHALL include a citation reference (e.g., `[1]`, `[2]`)
-- **THEN** citation references SHALL link to the original source URL
-
-### Requirement: "Live Thread" UI bar injected at top of search results
-The content script SHALL inject a "Live Thread" UI component at the top of search result pages, displaying the multi-source summary as a collapsible panel.
-
-#### Scenario: Live Thread appears on search result pages
-- **WHEN** a search result page loads on a whitelisted search engine domain
-- **THEN** a "Live Thread" bar SHALL be injected at the top of the results area inside the Shadow DOM
-- **THEN** the bar SHALL initially display in a collapsed state showing the query and a "View Summary" button
-
-#### Scenario: Expanding the Live Thread shows full summary
-- **WHEN** the user clicks "View Summary"
-- **THEN** the panel SHALL expand to show bullet-point summaries with source citations
-- **THEN** the summary SHALL stream in progressively if still being generated
-
-#### Scenario: Live Thread shows loading state during generation
-- **WHEN** the summary is being generated
-- **THEN** the Live Thread SHALL display a loading indicator with "Analyzing sources..."
-- **THEN** bullets SHALL appear incrementally as the LLM streams the response
-
-#### Scenario: Live Thread is contained in Shadow DOM
-- **WHEN** the Live Thread is rendered
-- **THEN** it SHALL be mounted inside the content script's Shadow DOM
-- **THEN** its styles SHALL NOT leak into the search engine's page styles
+## MODIFIED Requirements
 
 ### Requirement: Mount function wires summarization pipeline to real dependencies
-The web-summaries feature module `mount()` SHALL instantiate the summarization pipeline with real dependency implementations and trigger summarization when a search query is detected.
+The web-summaries feature module `mount()` SHALL instantiate the summarization pipeline with real dependency implementations and trigger summarization when a search query is detected. The feature SHALL accept an optional `ExtractionPlan` via the mount context and use its `primaryLinkSelector` to extract search result links instead of hardcoded per-engine selectors.
 
 #### Scenario: Summarizer is wired with LLM bridge on mount
 - **WHEN** the web-summaries feature mounts on a search engine page
 - **THEN** `mount()` SHALL create `SummarizerDeps` with `llmSummarize` wired to `sendMessage('requestCompletion', ...)` using featureId `'web-summaries'`
 
-#### Scenario: Search result URLs are extracted from the DOM
+#### Scenario: Search result URLs are extracted using ExtractionPlan
 - **WHEN** the feature activates on a search results page
-- **THEN** `fetchResults` SHALL extract result URLs and titles from the search engine DOM (Google, Bing, or DuckDuckGo result links)
-- **THEN** the extracted results SHALL be passed to the summarizer
+- **WHEN** an `ExtractionPlan` with `primaryLinkSelector` is available for the domain
+- **THEN** `fetchResults` SHALL use `document.querySelectorAll(plan.primaryLinkSelector)` to extract result links
+- **THEN** each matched `<a>` element's `href` and `textContent` SHALL be extracted as `{ url, title }`
+- **THEN** only links with HTTP/HTTPS URLs SHALL be included
+- **THEN** results SHALL be limited to the first 10 matches
+
+#### Scenario: Fallback to generic link extraction when no plan exists
+- **WHEN** the feature activates on a search results page
+- **WHEN** no `ExtractionPlan` exists for the domain (or the plan lacks `primaryLinkSelector`)
+- **THEN** `fetchResults` SHALL fall back to extracting all `<a href>` elements from the page
+- **THEN** results SHALL be filtered to HTTP/HTTPS URLs and limited to the first 10
 
 #### Scenario: Summarization triggers on View Summary click
 - **WHEN** the user clicks the "View Summary" button
@@ -65,3 +36,9 @@ The web-summaries feature module `mount()` SHALL instantiate the summarization p
 - **WHEN** the LLM call fails during summarization
 - **THEN** the LiveThread SHALL display an error message
 - **THEN** the "View Summary" button SHALL remain functional for retry
+
+## REMOVED Requirements
+
+### Requirement: Hardcoded per-engine search result selectors
+**Reason**: Replaced by ExtractionPlan-driven extraction. Hardcoded selectors (`a:has(h3)` for Google, `.b_algo a` for Bing, `.result__a` for DuckDuckGo) are brittle and don't scale to other search engines or aggregator sites. The LLM generates appropriate selectors per domain via ExtractionPlan.
+**Migration**: Search engines will receive auto-generated ExtractionPlans on first whitelisted visit. The `primaryLinkSelector` field replaces per-engine selectors. If the auto-generated selector is incorrect, users can edit it via the sidebar chat.

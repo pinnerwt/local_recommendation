@@ -1,34 +1,23 @@
-## ADDED Requirements
+## MODIFIED Requirements
 
 ### Requirement: Visual badge injection on link-heavy pages
-The content script SHALL inject color-coded relevance badges next to links on pages with high link density (e.g., Hacker News, Google Search results, Reddit). Badges SHALL indicate how relevant each link is to the user's active project goals.
+The content script SHALL inject color-coded relevance badges next to links on pages with high link density (e.g., Hacker News, Google Search results, Reddit). Badges SHALL indicate how relevant each link is to the user's active project goals. Link selection SHALL use the domain's `ExtractionPlan.primaryLinkSelector` when available, falling back to semantic HTML filtering when no plan exists.
 
-#### Scenario: Badges appear on detected link-heavy pages
-- **WHEN** the user is on a whitelisted page with >10 links in the main content area
-- **THEN** the system SHALL inject a small colored badge next to each link inside the Shadow DOM
+#### Scenario: Badges appear on detected link-heavy pages using ExtractionPlan
+- **WHEN** the user is on a whitelisted page with >10 primary content links
+- **WHEN** an `ExtractionPlan` with `primaryLinkSelector` is available for the domain
+- **THEN** the system SHALL use `document.querySelectorAll(plan.primaryLinkSelector)` to select links for badge injection
+- **THEN** badges SHALL be injected next to each matched link inside the Shadow DOM
+
+#### Scenario: Fallback to semantic HTML filtering when no plan exists
+- **WHEN** the user is on a whitelisted page with >10 links
+- **WHEN** no `ExtractionPlan` exists for the domain (or the plan lacks `primaryLinkSelector`)
+- **THEN** the system SHALL fall back to filtering links by `anchor.closest('main, article, [role="main"], #content, .content, .main-content')`
+- **THEN** badges SHALL be injected next to each link that passes the semantic filter
 
 #### Scenario: Badges only appear on qualifying link-list pages
-- **WHEN** the page has fewer than 10 links in the main content area
+- **WHEN** the page has fewer than 10 primary content links (via plan selector or fallback filter)
 - **THEN** no badges SHALL be injected (page is not a link-list type)
-
-### Requirement: Color-coded relevance labels based on active project goals
-Each badge SHALL be colored green (highly relevant), yellow (moderately relevant), or red (not relevant) based on the link's predicted relevance to the user's current research goals inferred from the user embedding and recent browsing context.
-
-#### Scenario: Green badge for highly relevant links
-- **WHEN** a link's topic relevance score is ≥0.7
-- **THEN** the badge SHALL be green
-
-#### Scenario: Yellow badge for moderately relevant links
-- **WHEN** a link's topic relevance score is ≥0.4 and <0.7
-- **THEN** the badge SHALL be yellow
-
-#### Scenario: Red badge for irrelevant links
-- **WHEN** a link's topic relevance score is <0.4
-- **THEN** the badge SHALL be red
-
-#### Scenario: Badge tooltip shows relevance reason
-- **WHEN** the user hovers over a badge
-- **THEN** a tooltip SHALL appear explaining the relevance assessment (e.g., "Matches your research on distributed systems")
 
 ### Requirement: Relevance scoring uses LLM with caching
 Badge relevance scores SHALL be computed by the LLM in batched calls, with results cached per URL to avoid redundant scoring. The LLM scoring prompt SHALL include the user's current research context derived from page topics so that scores reflect project-specific relevance rather than generic relevance.
