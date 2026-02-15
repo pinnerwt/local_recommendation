@@ -776,7 +776,7 @@ export function registerMessageHandlers(
     const meta = await syncMetadata.getValue();
     return {
       state: meta.lastSyncStatus === 'never' ? 'idle' : meta.lastSyncStatus,
-      lastSyncTime: meta.lastSyncTimestamp || null,
+      lastSyncAt: meta.lastSyncTimestamp || null,
       lastError: meta.lastSyncError,
       pendingChanges: meta.pendingChanges,
     };

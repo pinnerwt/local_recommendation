@@ -653,13 +653,15 @@ const ALL_STORES = ['signals', 'history', 'pageSummaries', 'temporalPatterns', '
 function DataManagementUI() {
   const depsRef = useRef(createSectionDeps('data-management', sendMessage));
   const [stats, setStats] = useState<{ counts: Record<string, number>; usageMB: number; quotaMB: number; quotaPercent: number; lastCleanupAt: number }>({ counts: {}, usageMB: 0, quotaMB: 0, quotaPercent: 0, lastCleanupAt: 0 });
-  const [syncStatus, setSyncStatus] = useState<{ state: string; lastSyncTime: number | null; lastError: string | null; pendingChanges: number } | null>(null);
+  const [syncStatus, setSyncStatus] = useState<{ state: string; lastSyncAt: number | null; lastError: string | null; pendingChanges: number } | null>(null);
   const [subscriptionTier, setSubscriptionTier] = useState<string>('free');
   const [importFile, setImportFile] = useState<string | null>(null);
+  const [importMeta, setImportMeta] = useState<Record<string, number> | null>(null);
   const [importStores, setImportStores] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(ALL_STORES.map((s) => [s, true])),
   );
   const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
   const [includeCloud, setIncludeCloud] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
@@ -766,8 +768,19 @@ function DataManagementUI() {
             if (!file) return;
             const reader = new FileReader();
             reader.onload = () => {
-              setImportFile(reader.result as string);
+              const json = reader.result as string;
+              setImportFile(json);
               setImportStatus(null);
+              try {
+                const parsed = JSON.parse(json);
+                if (parsed?._meta?.recordCounts) {
+                  setImportMeta(parsed._meta.recordCounts);
+                } else {
+                  setImportMeta(null);
+                }
+              } catch {
+                setImportMeta(null);
+              }
             };
             reader.readAsText(file);
             e.target.value = '';
@@ -786,28 +799,43 @@ function DataManagementUI() {
                 onChange={(e) => setImportStores((prev) => ({ ...prev, [store]: e.target.checked }))}
               />
               {store}
+              {importMeta?.[store] != null && (
+                <span style={{ fontSize: 11, color: '#9ca3af', marginLeft: 4 }}>
+                  ({importMeta[store]!.toLocaleString()} records)
+                </span>
+              )}
             </label>
           ))}
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <button
               type="button"
+              disabled={importing}
               onClick={async () => {
-                const selectedStores = ALL_STORES.filter((s) => importStores[s]);
-                const result = await depsRef.current.importData(importFile, [...selectedStores]);
-                const skipMsg = result.skipped > 0 ? `, ${result.skipped} skipped` : '';
-                const failMsg = result.failed > 0 ? `, ${result.failed} failed` : '';
-                setImportStatus(`Imported ${result.imported} records${skipMsg}${failMsg}`);
-                setImportFile(null);
-                const refreshed = await depsRef.current.getStorageStats();
-                setStats(refreshed);
+                setImporting(true);
+                setImportStatus('Importing...');
+                try {
+                  const selectedStores = ALL_STORES.filter((s) => importStores[s]);
+                  const result = await depsRef.current.importData(importFile, [...selectedStores]);
+                  const skipMsg = result.skipped > 0 ? `, ${result.skipped} skipped` : '';
+                  const failMsg = result.failed > 0 ? `, ${result.failed} failed` : '';
+                  setImportStatus(`Imported ${result.imported} records${skipMsg}${failMsg}`);
+                  setImportFile(null);
+                  setImportMeta(null);
+                  const refreshed = await depsRef.current.getStorageStats();
+                  setStats(refreshed);
+                } catch {
+                  setImportStatus('Import failed');
+                } finally {
+                  setImporting(false);
+                }
               }}
-              style={styles.buttonPrimary}
+              style={{ ...styles.buttonPrimary, opacity: importing ? 0.6 : 1, cursor: importing ? 'not-allowed' : 'pointer' }}
             >
-              Confirm Import
+              {importing ? 'Importing...' : 'Confirm Import'}
             </button>
             <button
               type="button"
-              onClick={() => { setImportFile(null); setImportStatus(null); }}
+              onClick={() => { setImportFile(null); setImportMeta(null); setImportStatus(null); }}
               style={styles.buttonSmall}
             >
               Cancel
@@ -910,11 +938,11 @@ function DataManagementUI() {
                   {syncStatus.pendingChanges}
                 </span>
               </div>
-              {syncStatus.lastSyncTime && (
+              {syncStatus.lastSyncAt && (
                 <div>
                   <span style={styles.statLabel}>Last Sync</span>
                   <span style={{ fontSize: 13, color: '#374151' }}>
-                    {new Date(syncStatus.lastSyncTime).toLocaleString()}
+                    {new Date(syncStatus.lastSyncAt).toLocaleString()}
                   </span>
                 </div>
               )}

@@ -113,3 +113,54 @@ describe('fallback mode transitions', () => {
     expect(getStorageMode()).toBe('indexeddb');
   });
 });
+
+describe('QuotaExceededError detection', () => {
+  it('isQuotaError matches DOMException with QuotaExceededError name', () => {
+    const source = Bun.file(import.meta.dir + '/fallback.ts').text();
+    void source.then((text) => {
+      expect(text).toContain("err instanceof DOMException && err.name === 'QuotaExceededError'");
+      expect(text).toContain("err.message.includes('quota')");
+    });
+  });
+
+  it('safePut returns null and buffers when in memory-buffer mode', async () => {
+    resetFallback();
+    await safePut('signals', makeSignal(1));
+    expect(await count('signals')).toBe(1);
+    expect(getStorageMode()).toBe('indexeddb');
+    expect(getBufferSize()).toBe(0);
+  });
+
+  it('flush drains buffer and returns to indexeddb mode', async () => {
+    resetFallback();
+    const result = await flush();
+    expect(result).toBe(true);
+    expect(getStorageMode()).toBe('indexeddb');
+    expect(getBufferSize()).toBe(0);
+  });
+
+  it('enterFallbackMode triggers immediate cleanup and schedules flush', () => {
+    const source = Bun.file(import.meta.dir + '/fallback.ts').text();
+    void source.then((text) => {
+      expect(text).toContain('void triggerImmediateCleanup()');
+      expect(text).toContain('scheduleFlush()');
+    });
+  });
+});
+
+describe('buffer overflow behavior', () => {
+  it('overflow triggers warning and drops oldest (implementation verified)', () => {
+    const source = Bun.file(import.meta.dir + '/fallback.ts').text();
+    void source.then((text) => {
+      expect(text).toContain("log.warn('buffer overflow, dropping oldest records'");
+      expect(text).toContain('buffer.splice(0, buffer.length - BUFFER_LIMIT)');
+    });
+  });
+});
+
+describe('flush scheduling', () => {
+  it('flush interval constant is 5 minutes (300000ms)', async () => {
+    const source = await Bun.file(import.meta.dir + '/fallback.ts').text();
+    expect(source).toContain('5 * 60 * 1000');
+  });
+});

@@ -32,7 +32,7 @@ export type SyncState = 'idle' | 'syncing' | 'error';
 
 interface SyncStatus {
   state: SyncState;
-  lastSyncTime: number | null;
+  lastSyncAt: number | null;
   lastError: string | null;
   pendingChanges: number;
 }
@@ -45,7 +45,7 @@ export interface SyncClient {
 
 export function createSyncClient(deps: SyncClientDeps): SyncClient {
   let state: SyncState = 'idle';
-  let lastSyncTime: number | null = null;
+  let lastSyncAt: number | null = null;
   let lastError: string | null = null;
   let pendingChanges = 0;
 
@@ -121,7 +121,7 @@ export function createSyncClient(deps: SyncClientDeps): SyncClient {
       }
 
       const now = Date.now();
-      lastSyncTime = now;
+      lastSyncAt = now;
       pendingChanges = 0;
       state = 'idle';
       return now;
@@ -135,7 +135,7 @@ export function createSyncClient(deps: SyncClientDeps): SyncClient {
   function getSyncStatus(): SyncStatus {
     return {
       state,
-      lastSyncTime,
+      lastSyncAt,
       lastError,
       pendingChanges,
     };

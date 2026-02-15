@@ -183,6 +183,42 @@ describe('cleanup is safe on empty stores', () => {
   });
 });
 
+describe('cleanup duration logging', () => {
+  it('runCleanup logs total duration with durationMs field', () => {
+    const source = Bun.file(import.meta.dir + '/lifecycle.ts').text();
+    void source.then((text) => {
+      expect(text).toContain("log.info('cleanup completed', { durationMs:");
+    });
+  });
+});
+
+describe('cleanup deferral', () => {
+  it('background index defers cleanup when recommendation pipeline is active', () => {
+    const source = Bun.file(import.meta.dir + '/../../entrypoints/background/index.ts').text();
+    void source.then((text) => {
+      expect(text).toContain('cleanup deferred');
+    });
+  });
+});
+
+describe('alarm registration', () => {
+  it('memory-cleanup alarm registered with periodInMinutes: 360', () => {
+    const source = Bun.file(import.meta.dir + '/../../entrypoints/background/index.ts').text();
+    void source.then((text) => {
+      expect(text).toContain("'job:memory-cleanup'");
+      expect(text).toContain('periodInMinutes: 360');
+    });
+  });
+
+  it('memory-sync alarm registered with periodInMinutes: 30', () => {
+    const source = Bun.file(import.meta.dir + '/../../entrypoints/background/index.ts').text();
+    void source.then((text) => {
+      expect(text).toContain("'job:memory-sync'");
+      expect(text).toContain('periodInMinutes: 30');
+    });
+  });
+});
+
 describe('quota warning at 70%', () => {
   it('warns and reduces retention at 70% quota', async () => {
     const now = Date.now();

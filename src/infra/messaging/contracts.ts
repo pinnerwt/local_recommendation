@@ -163,7 +163,7 @@ export interface ProtocolMap {
   openDebugPanel(): void;
 
   // Sync
-  getSyncStatus(): { state: string; lastSyncTime: number | null; lastError: string | null; pendingChanges: number };
+  getSyncStatus(): { state: string; lastSyncAt: number | null; lastError: string | null; pendingChanges: number };
   triggerSync(): void;
   getSyncMetadata(): { lastSyncTimestamp: number; lastPullTimestamp: number; lastSyncStatus: string; lastSyncError: string | null; pendingChanges: number };
 

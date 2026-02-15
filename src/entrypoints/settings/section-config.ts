@@ -58,7 +58,7 @@ export interface DataManagementDeps {
   exportData: () => Promise<string>;
   importData: (json: string, stores: string[]) => Promise<{ imported: number; skipped: number; failed: number }>;
   deleteAllData: (includeCloud: boolean) => Promise<{ deleted: boolean }>;
-  getSyncStatus: () => Promise<{ state: string; lastSyncTime: number | null; lastError: string | null; pendingChanges: number }>;
+  getSyncStatus: () => Promise<{ state: string; lastSyncAt: number | null; lastError: string | null; pendingChanges: number }>;
   triggerSync: () => Promise<void>;
 }
 
