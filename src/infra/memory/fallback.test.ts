@@ -81,3 +81,15 @@ describe('getBufferSize', () => {
     expect(getBufferSize()).toBe(0);
   });
 });
+
+describe('flush after writes', () => {
+  it('flush succeeds and returns to indexeddb mode after buffer is drained', async () => {
+    const signals = Array.from({ length: 5 }, (_, i) => makeSignal(i));
+    await safeBulkPut('signals', signals);
+
+    const flushed = await flush();
+    expect(flushed).toBe(true);
+    expect(getStorageMode()).toBe('indexeddb');
+    expect(getBufferSize()).toBe(0);
+  });
+});

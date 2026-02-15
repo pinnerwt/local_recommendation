@@ -16,6 +16,7 @@ import {
   debugMode,
   llmHistory,
   performanceMetrics,
+  syncMetadata,
 } from './settings.ts';
 import {
   licenseToken,
@@ -41,6 +42,13 @@ import { getAll, clear, bulkPut, count } from '../memory/db.ts';
 import { safePut } from '../memory/fallback.ts';
 import { query } from '../memory/query.ts';
 import type { SignalRecord, HistoryRecord, EmbeddingRecord, FeedbackRecord } from '../memory/stores.ts';
+
+async function incrementSyncPendingChanges(n: number): Promise<void> {
+  try {
+    const meta = await syncMetadata.getValue();
+    await syncMetadata.setValue({ ...meta, pendingChanges: meta.pendingChanges + n });
+  } catch {}
+}
 
 export async function getLlmConfig(): Promise<LlmConfig> {
   return llmConfig.getValue();
@@ -261,6 +269,7 @@ export async function setRecentHistory(history: HistoryEntry[]): Promise<void> {
   }));
   if (records.length > 0) {
     await bulkPut('history', records);
+    await incrementSyncPendingChanges(records.length);
   }
 }
 
@@ -292,6 +301,7 @@ export async function setUserEmbedding(vector: TopicVector): Promise<void> {
     signalCount,
     updatedAt: now,
   });
+  await incrementSyncPendingChanges(1);
 }
 
 export async function getLatestEmbedding(): Promise<EmbeddingRecord | undefined> {
@@ -335,6 +345,7 @@ export async function setFeedbackScores(scores: Record<string, number>): Promise
   }));
   if (records.length > 0) {
     await bulkPut('feedback', records);
+    await incrementSyncPendingChanges(records.length);
   }
 }
 
