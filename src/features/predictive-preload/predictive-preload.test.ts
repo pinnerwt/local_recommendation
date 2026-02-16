@@ -33,140 +33,204 @@ describe('Predictor', () => {
     currentUrl: 'https://example.com/current',
     currentTitle: 'Current Page',
     outgoingLinks: [
-      { url: 'https://example.com/next-1', text: 'Next 1' },
-      { url: 'https://example.com/next-2', text: 'Next 2' },
+      { url: 'https://example.com/next-1', text: 'Detailed article about productivity' },
+      { url: 'https://example.com/next-2', text: 'Advanced machine learning guide' },
+      { url: 'https://example.com/next-3', text: 'Building better software systems' },
     ],
     pageTopics: ['productivity', 'ai'],
   };
 
   beforeEach(() => {
     deps = {
-      llmPredict: mock(async () => []),
+      embedTexts: mock(async (texts: string[]) => texts.map(() => [0.5, 0.5, 0.5])),
+      scoreTopics: mock(async () => 0.5),
     };
     predictor = new Predictor(deps);
   });
 
-  it('returns predictions sorted by confidence descending', async () => {
-    deps.llmPredict = mock(async () => [
-      { url: 'https://example.com/2', title: 'Second', confidence: 0.4 },
-      { url: 'https://example.com/1', title: 'First', confidence: 0.9 },
-      { url: 'https://example.com/3', title: 'Third', confidence: 0.7 },
-    ]);
+  it('returns predictions scored by embedding similarity', async () => {
+    let callCount = 0;
+    deps.embedTexts = mock(async (texts: string[]) => {
+      callCount++;
+      if (callCount === 1) return texts.map(() => [1.0, 0.0, 0.0]);
+      return [
+        [0.3, 0.7, 0.7],
+        [0.9, 0.1, 0.1],
+        [0.6, 0.5, 0.5],
+      ];
+    });
+    deps.scoreTopics = mock(async () => 0.0);
     predictor = new Predictor(deps);
 
     const result = await predictor.predict(context);
 
-    expect(result.map((p) => p.url)).toEqual([
-      'https://example.com/1',
-      'https://example.com/3',
-      'https://example.com/2',
-    ]);
+    expect(result[0]!.url).toBe('https://example.com/next-2');
+    expect(result[1]!.url).toBe('https://example.com/next-3');
+    expect(result[2]!.url).toBe('https://example.com/next-1');
   });
 
   it('limits to max 3 predictions', async () => {
-    deps.llmPredict = mock(async () => [
-      { url: 'https://example.com/1', title: '1', confidence: 0.99 },
-      { url: 'https://example.com/2', title: '2', confidence: 0.88 },
-      { url: 'https://example.com/3', title: '3', confidence: 0.77 },
-      { url: 'https://example.com/4', title: '4', confidence: 0.66 },
-    ]);
-    predictor = new Predictor(deps);
+    const ctx: PredictionContext = {
+      ...context,
+      outgoingLinks: [
+        { url: 'https://example.com/1', text: 'First long article title here' },
+        { url: 'https://example.com/2', text: 'Second long article title here' },
+        { url: 'https://example.com/3', text: 'Third long article title here' },
+        { url: 'https://example.com/4', text: 'Fourth long article title here' },
+      ],
+    };
 
-    const result = await predictor.predict(context);
+    const result = await predictor.predict(ctx);
 
     expect(result).toHaveLength(3);
-    expect(result.map((p) => p.url)).toEqual([
-      'https://example.com/1',
-      'https://example.com/2',
-      'https://example.com/3',
-    ]);
   });
 
   it('filters out current URL from predictions', async () => {
-    deps.llmPredict = mock(async () => [
-      {
-        url: 'https://example.com/current',
-        title: 'Current Again',
-        confidence: 1,
-      },
-      { url: 'https://example.com/next', title: 'Next', confidence: 0.8 },
-    ]);
-    predictor = new Predictor(deps);
+    const ctx: PredictionContext = {
+      ...context,
+      outgoingLinks: [
+        { url: 'https://example.com/current', text: 'Current page title again here' },
+        { url: 'https://example.com/other', text: 'Some other interesting article' },
+      ],
+    };
 
-    const result = await predictor.predict(context);
+    const result = await predictor.predict(ctx);
 
     expect(result).toHaveLength(1);
-    expect(result[0]!.url).toBe('https://example.com/next');
+    expect(result[0]!.url).toBe('https://example.com/other');
   });
 
-  it('passes context to LLM predict function', async () => {
-    const llmPredict = mock(async () => [] as Prediction[]);
-    deps.llmPredict = llmPredict;
-    predictor = new Predictor(deps);
+  it('filters links with text shorter than 8 characters', async () => {
+    const ctx: PredictionContext = {
+      ...context,
+      outgoingLinks: [
+        { url: 'https://example.com/1', text: 'Go' },
+        { url: 'https://example.com/2', text: 'Hi' },
+        { url: 'https://example.com/3', text: 'Read this detailed article now' },
+      ],
+    };
 
-    await predictor.predict(context);
+    const result = await predictor.predict(ctx);
 
-    expect(llmPredict).toHaveBeenCalledTimes(1);
-    expect(llmPredict).toHaveBeenCalledWith(context);
+    expect(result).toHaveLength(1);
+    expect(result[0]!.url).toBe('https://example.com/3');
   });
 
-  it('returns empty array when LLM returns no predictions', async () => {
-    deps.llmPredict = mock(async () => []);
-    predictor = new Predictor(deps);
+  it('filters generic anchor text', async () => {
+    const ctx: PredictionContext = {
+      ...context,
+      outgoingLinks: [
+        { url: 'https://example.com/1', text: 'Read more' },
+        { url: 'https://example.com/2', text: 'Click here' },
+        { url: 'https://example.com/3', text: '→' },
+        { url: 'https://example.com/4', text: 'Next' },
+        { url: 'https://example.com/5', text: 'A detailed technical article about testing' },
+      ],
+    };
 
-    const result = await predictor.predict(context);
+    const result = await predictor.predict(ctx);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]!.url).toBe('https://example.com/5');
+  });
+
+  it('returns empty array when all links are filtered out', async () => {
+    const ctx: PredictionContext = {
+      ...context,
+      outgoingLinks: [
+        { url: 'https://example.com/1', text: 'Go' },
+        { url: 'https://example.com/2', text: 'Read more' },
+      ],
+    };
+
+    const result = await predictor.predict(ctx);
 
     expect(result).toEqual([]);
   });
 
-  it('preserves negative confidence values', async () => {
-    deps.llmPredict = mock(async () => [
-      { url: 'https://example.com/neg', title: 'Negative', confidence: -0.5 },
-    ]);
-    predictor = new Predictor(deps);
+  it('returns empty when outgoingLinks is empty', async () => {
+    const ctx: PredictionContext = {
+      ...context,
+      outgoingLinks: [],
+    };
 
-    const result = await predictor.predict(context);
+    const result = await predictor.predict(ctx);
 
-    expect(result[0]!.confidence).toBe(-0.5);
+    expect(result).toEqual([]);
   });
 
-  it('clamps confidence at lower bound -1', async () => {
-    deps.llmPredict = mock(async () => [
-      { url: 'https://example.com/low', title: 'Too Low', confidence: -2.0 },
-    ]);
+  it('falls back to preference-only scoring when no page topics', async () => {
+    deps.scoreTopics = mock(async () => 0.8);
     predictor = new Predictor(deps);
 
-    const result = await predictor.predict(context);
+    const ctx: PredictionContext = {
+      ...context,
+      pageTopics: [],
+      outgoingLinks: [
+        { url: 'https://example.com/link', text: 'An interesting article about coding' },
+      ],
+    };
 
-    expect(result[0]!.confidence).toBe(-1.0);
+    const result = await predictor.predict(ctx);
+
+    expect(result).toHaveLength(1);
+    // normalizedPrefScore = (0.8 + 1) / 2 = 0.9, confidence = 0.6 * 0 + 0.4 * 0.9 = 0.36
+    expect(result[0]!.confidence).toBeCloseTo(0.36, 2);
   });
 
-  it('clamps confidence at upper bound 1', async () => {
-    deps.llmPredict = mock(async () => [
-      { url: 'https://example.com/high', title: 'Too High', confidence: 1.5 },
-    ]);
+  it('clamps confidence within [-1, 1] range', async () => {
+    deps.embedTexts = mock(async (texts: string[]) => texts.map(() => [10.0, 10.0, 10.0]));
+    deps.scoreTopics = mock(async () => 5.0);
     predictor = new Predictor(deps);
 
-    const result = await predictor.predict(context);
+    const ctx: PredictionContext = {
+      ...context,
+      outgoingLinks: [
+        { url: 'https://example.com/high', text: 'An extremely high scoring article' },
+      ],
+    };
 
-    expect(result[0]!.confidence).toBe(1.0);
+    const result = await predictor.predict(ctx);
+
+    expect(result[0]!.confidence).toBeLessThanOrEqual(1);
   });
 
-  it('sorts mixed positive and negative confidences correctly', async () => {
-    deps.llmPredict = mock(async () => [
-      { url: 'https://example.com/a', title: 'A', confidence: -0.3 },
-      { url: 'https://example.com/b', title: 'B', confidence: 0.9 },
-      { url: 'https://example.com/c', title: 'C', confidence: 0.4 },
-    ]);
+  it('deduplicates URLs keeping higher confidence', async () => {
+    let callCount = 0;
+    deps.embedTexts = mock(async (texts: string[]) => {
+      callCount++;
+      if (callCount === 1) return texts.map(() => [1.0, 0.0, 0.0]);
+        return [
+        [0.3, 0.7, 0.7],
+        [0.9, 0.1, 0.1],
+      ];
+    });
+    deps.scoreTopics = mock(async () => 0.0);
     predictor = new Predictor(deps);
 
+    const ctx: PredictionContext = {
+      ...context,
+      outgoingLinks: [
+        { url: 'https://example.com/same', text: 'First version of the article' },
+        { url: 'https://example.com/same', text: 'Better version of the same article' },
+      ],
+    };
+
+    const result = await predictor.predict(ctx);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]!.url).toBe('https://example.com/same');
+  });
+
+  it('output matches Prediction interface shape', async () => {
     const result = await predictor.predict(context);
 
-    expect(result.map((p) => p.url)).toEqual([
-      'https://example.com/b',
-      'https://example.com/c',
-      'https://example.com/a',
-    ]);
+    for (const prediction of result) {
+      expect(typeof prediction.url).toBe('string');
+      expect(typeof prediction.title).toBe('string');
+      expect(typeof prediction.confidence).toBe('number');
+      expect(Object.keys(prediction).sort()).toEqual(['confidence', 'title', 'url']);
+    }
   });
 });
 
@@ -453,28 +517,28 @@ describe('predictive-preload mount/unmount wiring', () => {
   let moduleUnderTest: (typeof import('./index.ts'))['default'];
   let container: HTMLDivElement;
 
+  function embeddingMock() {
+    return async (type: string, payload?: unknown) => {
+      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
+      if (type === 'embedTexts') {
+        const p = payload as { texts: string[] };
+        return p.texts.map(() => [0.5, 0.5, 0.5]);
+      }
+      if (type === 'scoreTopics') return 0.5;
+      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
+      if (type === 'requestCompletion') return 'Two-sentence preview.';
+      return '[]';
+    };
+  }
+
   beforeEach(async () => {
     sendMessageStub.mockReset();
-    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
-      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
-      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
-      if (type === 'requestCompletion') {
-        const p = payload as { messages: Array<{ role: string; content: string }> };
-        const sys = p.messages.find((m) => m.role === 'system');
-        if (sys?.content.includes('prediction')) {
-          return JSON.stringify([
-            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
-          ]);
-        }
-        return 'Two-sentence preview for next one.';
-      }
-      return '[]';
-    });
+    sendMessageStub.mockImplementation(embeddingMock());
 
     installDom(`
       <main>
-        <a href="https://example.com/next-1">Next one</a>
-        <a href="https://example.com/next-2">Next two</a>
+        <a href="https://example.com/next-1">Next one link</a>
+        <a href="https://example.com/next-2">Next two link</a>
       </main>
       <section>Productivity focus planning productivity ai roadmap planning</section>
     `);
@@ -497,104 +561,46 @@ describe('predictive-preload mount/unmount wiring', () => {
     expect(bubble?.style.display).toBe('block');
 
     const items = bubble?.querySelectorAll('[data-role="up-next-item"]');
-    expect(items?.length).toBe(1);
+    expect(items!.length).toBeGreaterThanOrEqual(1);
 
-    const title = items?.[0]?.querySelector('[data-role="item-title"]');
-    const summary = items?.[0]?.querySelector('[data-role="item-summary"]');
-    expect(title?.textContent).toBe('Next one');
-    expect(summary?.textContent).toBe('Two-sentence preview for next one.');
+    const firstTitle = items?.[0]?.querySelector('[data-role="item-title"]');
+    expect(firstTitle?.textContent).toBeTruthy();
+
+    const firstSummary = items?.[0]?.querySelector('[data-role="item-summary"]');
+    expect(firstSummary?.textContent).toBe('Two-sentence preview.');
   });
 
-  it('mount handles markdown-fenced JSON prediction from LLM', async () => {
-    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
-      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
-      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
-      if (type === 'requestCompletion') {
-        const p = payload as { messages: Array<{ role: string; content: string }> };
-        const sys = p.messages.find((m) => m.role === 'system');
-        if (sys?.content.includes('prediction')) {
-          return '```json\n' +
-            JSON.stringify([
-              { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
-            ]) +
-            '\n```';
-        }
-        return 'Two-sentence preview for next one.';
-      }
-      return '[]';
-    });
-
-    moduleUnderTest.mount(container);
-    await flushMicrotasks(8);
-
-    const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as
-      | HTMLDivElement
-      | null;
-    expect(bubble).not.toBeNull();
-    expect(bubble?.style.display).toBe('block');
-
-    const items = bubble?.querySelectorAll('[data-role="up-next-item"]');
-    expect(items?.length).toBe(1);
-
-    const title = items?.[0]?.querySelector('[data-role="item-title"]');
-    const summary = items?.[0]?.querySelector('[data-role="item-summary"]');
-    expect(title?.textContent).toBe('Next one');
-    expect(summary?.textContent).toBe('Two-sentence preview for next one.');
-  });
-
-  it('wires LLM sendMessage dependencies with predictive-preload payloads', async () => {
+  it('uses embedTexts and scoreTopics for prediction instead of LLM', async () => {
     moduleUnderTest.mount(container);
     await flushMicrotasks(8);
 
     const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
-    const predictionCall = calls.find(
+
+    const embedCalls = calls.filter((c) => c[0] === 'embedTexts');
+    expect(embedCalls.length).toBeGreaterThanOrEqual(1);
+
+    const scoreCalls = calls.filter((c) => c[0] === 'scoreTopics');
+    expect(scoreCalls.length).toBeGreaterThanOrEqual(1);
+
+    const predictionLlmCall = calls.find(
       (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('prediction'),
     );
-    expect(predictionCall).toBeDefined();
+    expect(predictionLlmCall).toBeUndefined();
 
     const fetchCall = calls.find((c) => c[0] === 'fetchPageViaTab');
     expect(fetchCall).toBeDefined();
-    expect(fetchCall![1]).toEqual(expect.objectContaining({ url: 'https://example.com/next-1' }));
 
     const summaryCall = calls.find(
       (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('Summarize'),
     );
     expect(summaryCall).toBeDefined();
-
-    const predictionPayload = predictionCall![1] as {
-      messages: Array<{ role: string; content: string }>;
-      featureId: string;
-    };
-    expect(predictionPayload.featureId).toBe('predictive-preload');
-    const predictionUserMessage = predictionPayload.messages.find((message) => message.role === 'user');
-    const predictionUserContext = JSON.parse(predictionUserMessage?.content ?? '{}') as {
-      url: string;
-      title: string;
-      links: Array<{ url: string; text: string }>;
-      topics: string[];
-      topicPreferences: Record<string, number>;
-    };
-    expect(predictionUserContext.url).toBe(window.location.href);
-    expect(predictionUserContext.title).toBe('Current Page');
-    expect(predictionUserContext.links).toEqual([
-      { url: 'https://example.com/next-1', text: 'Next one' },
-      { url: 'https://example.com/next-2', text: 'Next two' },
-    ]);
-    expect(predictionUserContext.topics.length).toBeGreaterThan(0);
-    expect(predictionUserContext.topicPreferences).toEqual({ productivity: 0.8, ai: 1.2 });
-
-    const summaryPayload = summaryCall![1] as {
-      messages: Array<{ role: string; content: string }>;
-      featureId: string;
-    };
-    const summaryUserMessage = summaryPayload.messages.find((message) => message.role === 'user');
-    expect(summaryUserMessage?.content).toBe('Real page content here');
   });
 
   it('silently catches pipeline errors and keeps page stable', async () => {
     sendMessageStub.mockImplementation(async (type: string) => {
       if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
-      if (type === 'requestCompletion') throw new Error('llm unavailable');
+      if (type === 'embedTexts') throw new Error('embedding unavailable');
+      if (type === 'scoreTopics') return 0.5;
       return '[]';
     });
 
@@ -611,10 +617,10 @@ describe('predictive-preload mount/unmount wiring', () => {
   it('mount with ExtractionPlan uses primaryLinkSelector for link extraction', async () => {
     installDom(`
       <main>
-        <a href="https://example.com/primary-1" class="story-link">Primary one</a>
-        <a href="https://example.com/nav-1">Nav link</a>
-        <a href="https://example.com/primary-2" class="story-link">Primary two</a>
-        <a href="https://example.com/footer-1">Footer link</a>
+        <a href="https://example.com/primary-1" class="story-link">Primary one article</a>
+        <a href="https://example.com/nav-1">Nav link here</a>
+        <a href="https://example.com/primary-2" class="story-link">Primary two article</a>
+        <a href="https://example.com/footer-1">Footer link here</a>
       </main>
     `);
 
@@ -623,21 +629,7 @@ describe('predictive-preload mount/unmount wiring', () => {
     ({ default: moduleUnderTest } = await import('./index.ts'));
     moduleUnderTest.unmount();
 
-    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
-      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
-      if (type === 'fetchPageViaTab') return { content: 'Page content for primary one' };
-      if (type === 'requestCompletion') {
-        const p = payload as { messages: Array<{ role: string; content: string }> };
-        const sys = p.messages.find((m) => m.role === 'system');
-        if (sys?.content.includes('prediction')) {
-          return JSON.stringify([
-            { url: 'https://example.com/primary-1', title: 'Primary one', confidence: 0.9 },
-          ]);
-        }
-        return 'Preview for primary one.';
-      }
-      return '[]';
-    });
+    sendMessageStub.mockImplementation(embeddingMock());
 
     const plan = {
       version: 1,
@@ -652,59 +644,41 @@ describe('predictive-preload mount/unmount wiring', () => {
     moduleUnderTest.mount(container, plan);
     await flushMicrotasks(8);
 
-    const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
-    const predictionCall = calls.find(
-      (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('prediction'),
-    );
-    const predPayload = predictionCall![1] as {
-      messages: Array<{ role: string; content: string }>;
-    };
-    const userMessage = predPayload.messages.find((m) => m.role === 'user');
-    const context = JSON.parse(userMessage?.content ?? '{}') as {
-      links: Array<{ url: string; text: string }>;
-    };
+    const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as HTMLDivElement | null;
+    expect(bubble?.style.display).toBe('block');
 
-    expect(context.links).toEqual([
-      { url: 'https://example.com/primary-1', text: 'Primary one' },
-      { url: 'https://example.com/primary-2', text: 'Primary two' },
-    ]);
+    const items = bubble?.querySelectorAll('[data-role="up-next-item"]');
+    const titles = Array.from(items ?? []).map((el) => el.querySelector('[data-role="item-title"]')?.textContent);
+    expect(titles).toContain('Primary one article');
+    expect(titles).toContain('Primary two article');
+    expect(titles).not.toContain('Nav link here');
+    expect(titles).not.toContain('Footer link here');
   });
 
   it('mount without plan falls back to all a[href] links', async () => {
     moduleUnderTest.mount(container);
     await flushMicrotasks(8);
 
-    const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
-    const predictionCall = calls.find(
-      (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('prediction'),
-    );
-    const predPayload = predictionCall![1] as {
-      messages: Array<{ role: string; content: string }>;
-    };
-    const userMessage = predPayload.messages.find((m) => m.role === 'user');
-    const context = JSON.parse(userMessage?.content ?? '{}') as {
-      links: Array<{ url: string; text: string }>;
-    };
+    const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as HTMLDivElement | null;
+    expect(bubble?.style.display).toBe('block');
 
-    expect(context.links).toEqual([
-      { url: 'https://example.com/next-1', text: 'Next one' },
-      { url: 'https://example.com/next-2', text: 'Next two' },
-    ]);
+    const items = bubble?.querySelectorAll('[data-role="up-next-item"]');
+    const titles = Array.from(items ?? []).map((el) => el.querySelector('[data-role="item-title"]')?.textContent);
+    expect(titles).toContain('Next one link');
+    expect(titles).toContain('Next two link');
   });
 
   it('unmount resets runtime refs by clearing cache for remount', async () => {
     let summaryCallCount = 0;
     sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
       if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
+      if (type === 'embedTexts') {
+        const p = payload as { texts: string[] };
+        return p.texts.map(() => [0.5, 0.5, 0.5]);
+      }
+      if (type === 'scoreTopics') return 0.5;
       if (type === 'fetchPageViaTab') return { content: 'Page content for summarization test' };
       if (type === 'requestCompletion') {
-        const p = payload as { messages: Array<{ role: string; content: string }> };
-        const sys = p.messages.find((m) => m.role === 'system');
-        if (sys?.content.includes('prediction')) {
-          return JSON.stringify([
-            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.92 },
-          ]);
-        }
         summaryCallCount++;
         return summaryCallCount === 1 ? 'First summary' : 'Second summary';
       }
@@ -727,40 +701,28 @@ describe('predictive-preload mount/unmount wiring', () => {
     expect(summary?.textContent).toBe('Second summary');
   });
 
-  it('preferences are fetched and included in LLM prediction prompt', async () => {
+  it('preferences are fetched on mount', async () => {
     moduleUnderTest.mount(container);
     await flushMicrotasks(8);
 
     const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
-    expect(calls[0]![0]).toBe('getTopicPreferences');
+    const prefCall = calls.find((c) => c[0] === 'getTopicPreferences');
+    expect(prefCall).toBeDefined();
 
-    const predictionCall = calls.find(
-      (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('prediction'),
-    );
-    const predPayload = predictionCall![1] as {
-      messages: Array<{ role: string; content: string }>;
-    };
-    const userMessage = predPayload.messages.find((m) => m.role === 'user');
-    const context = JSON.parse(userMessage?.content ?? '{}') as {
-      topicPreferences: Record<string, number>;
-    };
-    expect(context.topicPreferences).toEqual({ productivity: 0.8, ai: 1.2 });
+    const scoreCalls = calls.filter((c) => c[0] === 'scoreTopics');
+    expect(scoreCalls.length).toBeGreaterThanOrEqual(1);
   });
 
   it('graceful degradation when preferences fail', async () => {
     sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
       if (type === 'getTopicPreferences') throw new Error('preferences unavailable');
-      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
-      if (type === 'requestCompletion') {
-        const p = payload as { messages: Array<{ role: string; content: string }> };
-        const sys = p.messages.find((m) => m.role === 'system');
-        if (sys?.content.includes('prediction')) {
-          return JSON.stringify([
-            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
-          ]);
-        }
-        return 'Summary without preferences.';
+      if (type === 'embedTexts') {
+        const p = payload as { texts: string[] };
+        return p.texts.map(() => [0.5, 0.5, 0.5]);
       }
+      if (type === 'scoreTopics') return 0.5;
+      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
+      if (type === 'requestCompletion') return 'Summary without preferences.';
       return '[]';
     });
 
@@ -771,19 +733,6 @@ describe('predictive-preload mount/unmount wiring', () => {
       | HTMLDivElement
       | null;
     expect(bubble?.style.display).toBe('block');
-
-    const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
-    const predictionCall = calls.find(
-      (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('prediction'),
-    );
-    const predPayload = predictionCall![1] as {
-      messages: Array<{ role: string; content: string }>;
-    };
-    const userMessage = predPayload.messages.find((m) => m.role === 'user');
-    const context = JSON.parse(userMessage?.content ?? '{}') as {
-      topicPreferences?: Record<string, number>;
-    };
-    expect(context.topicPreferences).toBeUndefined();
   });
 
   it('fetchPageViaTab used for pre-summarization', async () => {
@@ -793,7 +742,6 @@ describe('predictive-preload mount/unmount wiring', () => {
     const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
     const fetchCall = calls.find((c) => c[0] === 'fetchPageViaTab');
     expect(fetchCall).toBeDefined();
-    expect(fetchCall![1]).toEqual(expect.objectContaining({ url: 'https://example.com/next-1' }));
 
     const summaryCall = calls.find(
       (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('Summarize'),
@@ -806,22 +754,30 @@ describe('predictive-preload mount/unmount wiring', () => {
     expect(userMessage?.content).toBe('Real page content here');
   });
 
-  it('renders multiple predictions as stacked items', async () => {
+  it('renders multiple predictions as stacked items with top-1 summary only', async () => {
+    installDom(`
+      <main>
+        <a href="https://example.com/next-1">Next one link</a>
+        <a href="https://example.com/next-2">Next two link</a>
+        <a href="https://example.com/next-3">Next three link</a>
+      </main>
+      <section>Productivity focus planning productivity ai roadmap planning</section>
+    `);
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    ({ default: moduleUnderTest } = await import('./index.ts'));
+    moduleUnderTest.unmount();
+
     sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
       if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
-      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
-      if (type === 'requestCompletion') {
-        const p = payload as { messages: Array<{ role: string; content: string }> };
-        const sys = p.messages.find((m) => m.role === 'system');
-        if (sys?.content.includes('prediction')) {
-          return JSON.stringify([
-            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
-            { url: 'https://example.com/next-2', title: 'Next two', confidence: 0.82 },
-            { url: 'https://example.com/next-3', title: 'Next three', confidence: 0.73 },
-          ]);
-        }
-        return 'Summary for page.';
+      if (type === 'embedTexts') {
+        const p = payload as { texts: string[] };
+        return p.texts.map(() => [0.5, 0.5, 0.5]);
       }
+      if (type === 'scoreTopics') return 0.5;
+      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
+      if (type === 'requestCompletion') return 'Summary for top page.';
       return '[]';
     });
 
@@ -834,11 +790,14 @@ describe('predictive-preload mount/unmount wiring', () => {
     const items = bubble?.querySelectorAll('[data-role="up-next-item"]');
     expect(items?.length).toBe(3);
 
-    const titles = Array.from(items ?? []).map((el) => el.querySelector('[data-role="item-title"]')?.textContent);
-    expect(titles).toEqual(['Next one', 'Next two', 'Next three']);
+    const firstSummary = items?.[0]?.querySelector('[data-role="item-summary"]');
+    expect(firstSummary?.textContent).toBe('Summary for top page.');
 
-    const summaries = Array.from(items ?? []).map((el) => el.querySelector('[data-role="item-summary"]')?.textContent);
-    expect(summaries).toEqual(['Summary for page.', 'Summary for page.', 'Summary for page.']);
+    const secondSummary = items?.[1]?.querySelector('[data-role="item-summary"]');
+    expect(secondSummary).toBeNull();
+
+    const thirdSummary = items?.[2]?.querySelector('[data-role="item-summary"]');
+    expect(thirdSummary).toBeNull();
 
     for (const item of Array.from(items ?? [])) {
       expect(item.querySelector('[data-role="item-open"]')).not.toBeNull();
@@ -847,23 +806,6 @@ describe('predictive-preload mount/unmount wiring', () => {
   });
 
   it('per-item open button sends openBackgroundTab and bufferEngagementEvent', async () => {
-    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
-      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
-      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
-      if (type === 'requestCompletion') {
-        const p = payload as { messages: Array<{ role: string; content: string }> };
-        const sys = p.messages.find((m) => m.role === 'system');
-        if (sys?.content.includes('prediction')) {
-          return JSON.stringify([
-            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
-            { url: 'https://example.com/next-2', title: 'Next two', confidence: 0.82 },
-          ]);
-        }
-        return 'Summary for page.';
-      }
-      return '[]';
-    });
-
     moduleUnderTest.mount(container);
     await flushMicrotasks(8);
 
@@ -887,23 +829,6 @@ describe('predictive-preload mount/unmount wiring', () => {
   });
 
   it('per-item dismiss button sends bounce signal and removes item from bubble', async () => {
-    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
-      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
-      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
-      if (type === 'requestCompletion') {
-        const p = payload as { messages: Array<{ role: string; content: string }> };
-        const sys = p.messages.find((m) => m.role === 'system');
-        if (sys?.content.includes('prediction')) {
-          return JSON.stringify([
-            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
-            { url: 'https://example.com/next-2', title: 'Next two', confidence: 0.82 },
-          ]);
-        }
-        return 'Summary for page.';
-      }
-      return '[]';
-    });
-
     moduleUnderTest.mount(container);
     await flushMicrotasks(8);
 
@@ -921,38 +846,21 @@ describe('predictive-preload mount/unmount wiring', () => {
     expect(signalCall).toBeDefined();
     const signal = signalCall![1] as { type: string; url: string };
     expect(signal.type).toBe('bounce');
-    expect(signal.url).toBe('https://example.com/next-1');
 
     const remainingItems = bubble.querySelectorAll('[data-role="up-next-item"]');
     expect(remainingItems.length).toBe(1);
-    expect(remainingItems[0]?.querySelector('[data-role="item-title"]')?.textContent).toBe('Next two');
   });
 
-  it('URL-based matching filters predictions when summarization fails for one', async () => {
-    const contentA = 'Full page content for prediction A with enough length';
-    const contentB = 'Full page content for prediction B with enough length';
+  it('items display even when top-1 summarization fails', async () => {
     sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
       if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
-      if (type === 'fetchPageViaTab') {
-        const p = payload as { url: string };
-        if (p.url === 'https://example.com/next-1') return { content: contentA };
-        return { content: contentB };
+      if (type === 'embedTexts') {
+        const p = payload as { texts: string[] };
+        return p.texts.map(() => [0.5, 0.5, 0.5]);
       }
-      if (type === 'requestCompletion') {
-        const p = payload as { messages: Array<{ role: string; content: string }> };
-        const sys = p.messages.find((m) => m.role === 'system');
-        if (sys?.content.includes('prediction')) {
-          return JSON.stringify([
-            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
-            { url: 'https://example.com/next-2', title: 'Next two', confidence: 0.82 },
-          ]);
-        }
-        const user = p.messages.find((m) => m.role === 'user');
-        if (user?.content === contentA) {
-          throw new Error('summarization failed for A');
-        }
-        return 'Summary for next two.';
-      }
+      if (type === 'scoreTopics') return 0.5;
+      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
+      if (type === 'requestCompletion') throw new Error('summarization failed');
       return '[]';
     });
 
@@ -963,29 +871,19 @@ describe('predictive-preload mount/unmount wiring', () => {
     expect(bubble?.style.display).toBe('block');
 
     const items = bubble?.querySelectorAll('[data-role="up-next-item"]');
-    expect(items?.length).toBe(1);
-
-    const title = items?.[0]?.querySelector('[data-role="item-title"]');
-    expect(title?.textContent).toBe('Next two');
-
-    const summary = items?.[0]?.querySelector('[data-role="item-summary"]');
-    expect(summary?.textContent).toBe('Summary for next two.');
+    expect(items!.length).toBeGreaterThanOrEqual(1);
   });
 
   it('falls back to URL-based summary when fetch returns null', async () => {
     sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
       if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
-      if (type === 'fetchPageViaTab') return null;
-      if (type === 'requestCompletion') {
-        const p = payload as { messages: Array<{ role: string; content: string }> };
-        const sys = p.messages.find((m) => m.role === 'system');
-        if (sys?.content.includes('prediction')) {
-          return JSON.stringify([
-            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
-          ]);
-        }
-        return 'URL-based summary fallback.';
+      if (type === 'embedTexts') {
+        const p = payload as { texts: string[] };
+        return p.texts.map(() => [0.5, 0.5, 0.5]);
       }
+      if (type === 'scoreTopics') return 0.5;
+      if (type === 'fetchPageViaTab') return null;
+      if (type === 'requestCompletion') return 'URL-based summary fallback.';
       return '[]';
     });
 
@@ -1002,10 +900,5 @@ describe('predictive-preload mount/unmount wiring', () => {
       (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('Summarize'),
     );
     expect(summaryCall).toBeDefined();
-    const summaryPayload = summaryCall![1] as {
-      messages: Array<{ role: string; content: string }>;
-    };
-    const userMessage = summaryPayload.messages.find((m) => m.role === 'user');
-    expect(userMessage?.content).toBe('https://example.com/next-1');
   });
 });

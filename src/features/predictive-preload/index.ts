@@ -174,14 +174,12 @@ async function initialize(): Promise<void> {
     }
 
     const summaries = await preSummarizer.preSummarize(predictions);
-    if (summaries.length === 0) {
-      return;
-    }
-
     const summaryMap = new Map(summaries.map((s) => [s.url, s]));
     const items: BubbleItem[] = predictions
-      .filter((p) => summaryMap.has(p.url))
-      .map((p) => ({ prediction: p, summary: summaryMap.get(p.url)!.summary }));
+      .map((p) => {
+        const summary = summaryMap.get(p.url)?.summary;
+        return summary ? { prediction: p, summary } : { prediction: p };
+      });
 
     if (items.length === 0) {
       return;
@@ -229,52 +227,11 @@ const predictivePreloadModule: FeatureModule = {
     renderBubble(bubbleElement);
 
     predictor = new Predictor({
-      llmPredict: async (context) => {
-        const response = await sendMessage('requestCompletion', {
-          messages: [
-            {
-              role: 'system',
-              content:
-                'You are a browsing prediction engine. Given the current page context and user topic preferences, predict 1-3 pages the user is likely to visit next. Prefer topics the user has shown interest in. Return JSON: [{url, title, confidence}] where confidence is a relevance score from -1 (user dislikes this topic) to 1 (highly relevant).',
-            },
-            {
-              role: 'user',
-              content: JSON.stringify({
-                url: context.currentUrl,
-                title: context.currentTitle,
-                links: context.outgoingLinks.slice(0, 20),
-                topics: context.pageTopics,
-                topicPreferences: context.topicPreferences,
-              }),
-            },
-          ],
-          featureId: 'predictive-preload',
-        });
-
-        try {
-          const parsed = JSON.parse(extractJsonFromLlm(response)) as unknown;
-          if (!Array.isArray(parsed)) {
-            return [];
-          }
-          return parsed.flatMap((item) => {
-            if (
-              typeof item === 'object' &&
-              item !== null &&
-              'url' in item &&
-              'title' in item &&
-              'confidence' in item &&
-              typeof item.url === 'string' &&
-              typeof item.title === 'string' &&
-              typeof item.confidence === 'number'
-            ) {
-              return [{ url: item.url, title: item.title, confidence: item.confidence }];
-            }
-            return [];
-          });
-        } catch (e) {
-          log.error('failed to parse LLM prediction response', e);
-          return [];
-        }
+      embedTexts: async (texts) => {
+        return sendMessage('embedTexts', { texts });
+      },
+      scoreTopics: async (topics) => {
+        return sendMessage('scoreTopics', { topics });
       },
     });
 
