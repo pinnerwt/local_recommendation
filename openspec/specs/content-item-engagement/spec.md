@@ -63,18 +63,25 @@ The system SHALL extract semantic topics from each content item's text via an LL
 - **THEN** page rendering and scrolling SHALL NOT be blocked
 
 ### Requirement: Batched preference updates via chrome.alarms
-Engagement events SHALL be buffered and processed in batches rather than immediately. The batch processor SHALL use `chrome.alarms` for MV3 compatibility and persist the event buffer to `chrome.storage.local` to survive service worker termination.
+Engagement events SHALL be buffered and processed in batches rather than immediately. The batch processor SHALL use `chrome.alarms` for MV3 compatibility and persist the event buffer to `chrome.storage.local` to survive service worker termination. The batch processor SHALL write to the VectorStore instead of the topic-preference-store: each topic SHALL be embedded before calling `vectorStore.adjustWeight()` or `vectorStore.insert()`.
 
 #### Scenario: Engagement event buffered
 - **WHEN** a positive or negative engagement event is emitted
 - **THEN** the event SHALL be added to an in-memory buffer
 - **THEN** the event SHALL also be persisted to `chrome.storage.local`
 
-#### Scenario: Batch processing on alarm
+#### Scenario: Batch processing writes to VectorStore
 - **WHEN** the batch processing alarm fires (every 5 minutes)
 - **THEN** the processor SHALL load all buffered events
-- **THEN** for each event, for each topic: positive events SHALL call `adjustWeight(topic, +1.0)` and negative events SHALL call `adjustWeight(topic, -1.0)` on the topic preference store
+- **THEN** for each event, for each topic: the processor SHALL embed the topic string via `embedTexts`
+- **THEN** the processor SHALL call `insertVectorEntry(label, weight, embedding)` which delegates to VectorStore's dedup-on-insert (similarity > 0.95 triggers EMA merge, otherwise creates new entry)
 - **THEN** the buffer SHALL be cleared after successful processing
+
+#### Scenario: PreferenceBatchDeps interface updated
+- **WHEN** the batch processor is constructed
+- **THEN** `PreferenceBatchDeps` SHALL include `embedTexts: (texts: string[]) => Promise<number[][]>`
+- **THEN** `PreferenceBatchDeps` SHALL include `insertVectorEntry: (label: string, weight: number, embedding: number[]) => Promise<void>` which delegates to VectorStore's `insert()` with built-in dedup + EMA merge
+- **THEN** `PreferenceBatchDeps` SHALL NOT include a string-based `adjustWeight(topic, delta)` method
 
 #### Scenario: Buffer survives service worker termination
 - **WHEN** the MV3 service worker terminates while events are buffered

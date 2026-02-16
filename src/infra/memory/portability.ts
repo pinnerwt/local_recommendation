@@ -262,6 +262,34 @@ export async function importData(
           } catch { failed++; }
         }
         break;
+      case 'topicPreferences': {
+        const existingCount = await count('vectorEntries');
+        if (existingCount > 0) {
+          skipped += records.length;
+          break;
+        }
+        for (const record of records as TopicPreferenceRecord[]) {
+          try {
+            const id = typeof crypto !== 'undefined' && crypto.randomUUID
+              ? crypto.randomUUID()
+              : `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+            const vectorEntry: VectorEntryRecord = {
+              id,
+              embedding: record.embedding,
+              metadata: {
+                label: record.topic,
+                weight: record.weight,
+                domain: '',
+                lastSeen: record.updatedAt,
+                modelId: record.modelId,
+              },
+            };
+            await put('vectorEntries', vectorEntry);
+            imported++;
+          } catch { failed++; }
+        }
+        break;
+      }
     }
   }
 

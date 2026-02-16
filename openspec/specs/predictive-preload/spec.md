@@ -1,20 +1,19 @@
 ## ADDED Requirements
 
 ### Requirement: Embedding-based prediction scoring
-The Predictor SHALL score outgoing links using embedding cosine similarity combined with topic preference scores instead of LLM-generated confidence. The scoring formula SHALL be `confidence = 0.6 × pageSimilarity + 0.4 × preferenceScore` where `pageSimilarity` is the cosine similarity between the link text embedding and the average page cluster embedding, and `preferenceScore` is the normalized topic preference score.
+The Predictor SHALL score outgoing links using a single VectorStore query instead of a weighted formula combining page similarity and topic preferences. The scoring SHALL be `confidence = scoreText(link.text)`, where `scoreText` delegates to embedding + VectorStore scoring via the `scoreTopics` RPC handler. The Predictor SHALL no longer compute page cluster averages.
 
-#### Scenario: Links scored by embedding similarity and preference
+#### Scenario: Links scored by VectorStore query
 - **WHEN** the Predictor processes outgoing links from a page
-- **THEN** each link's text SHALL be embedded via the local embedder
-- **THEN** each link embedding SHALL be compared against page cluster embeddings using `denseCosineSimilarity`
-- **THEN** the page similarity component SHALL be weighted at 0.6
-- **THEN** the preference score component SHALL be weighted at 0.4
-- **THEN** the combined score SHALL be used as the prediction confidence
+- **THEN** each link's text SHALL be passed to `scoreText(link.text)` which delegates to embedding + VectorStore scoring via the RPC layer
+- **THEN** the returned score SHALL be used directly as the prediction confidence
+- **THEN** no page cluster embeddings SHALL be computed
 
-#### Scenario: Fallback to preference-only scoring when no clusters available
-- **WHEN** `extractTopicClusters()` returns an empty array
-- **THEN** the Predictor SHALL score links using preference scores only (weight 1.0)
-- **THEN** the pageSimilarity component SHALL be 0 for all links
+#### Scenario: Cold start produces zero confidence
+- **WHEN** the VectorStore is empty (no preferences stored)
+- **THEN** `vectorStore.score()` SHALL return 0 for all link embeddings
+- **THEN** all predictions SHALL have confidence 0
+- **THEN** no predictions SHALL pass the MIN_CONFIDENCE (0.3) threshold for pre-summarization
 
 #### Scenario: Zero LLM calls for prediction
 - **WHEN** the prediction pipeline runs
@@ -38,29 +37,10 @@ The Predictor SHALL filter out links with short or generic anchor text before em
 - **THEN** only qualifying links SHALL be sent to the embedder
 - **THEN** no embedding calls SHALL be wasted on filtered links
 
-### Requirement: Cluster embedding exposure from page topic extractor
-The `EmbeddingPageTopicExtractor` SHALL expose cluster embeddings via a new `extractTopicClusters()` method returning `Array<{ label: string; embedding: number[] }>`. This enables downstream consumers to compute embedding similarity against page topics.
-
-#### Scenario: extractTopicClusters returns cluster representatives with embeddings
-- **WHEN** the page topic extractor processes page content with sufficient candidates
-- **THEN** `extractTopicClusters()` SHALL return an array of cluster objects
-- **THEN** each object SHALL contain `label` (the cluster representative text) and `embedding` (the 384-dim vector)
-- **THEN** results SHALL be limited to `MAX_TOPICS` (5) clusters
-- **THEN** results SHALL be sorted by cluster size descending
-
-#### Scenario: extractTopicClusters with few candidates skips clustering
-- **WHEN** fewer than `MIN_CANDIDATES_FOR_EMBEDDING` (3) heuristic candidates exist
-- **THEN** `extractTopicClusters()` SHALL return the candidates with their embeddings directly
-- **THEN** no clustering step SHALL be performed
-
-#### Scenario: extractTopicClusters with no candidates returns empty
-- **WHEN** no heuristic candidates are generated from the page
-- **THEN** `extractTopicClusters()` SHALL return an empty array
-
-#### Scenario: Existing extractTopics unchanged
-- **WHEN** `extractTopics()` is called
-- **THEN** behavior and return type SHALL be identical to before this change
-- **THEN** it SHALL still return `string[]` (labels only)
+### ~~Requirement: Cluster embedding exposure from page topic extractor~~ (REMOVED)
+> **Removed by**: unified-vector-store change
+> **Reason**: The Predictor no longer computes page cluster averages. The `extractTopicClusters()` method and `meanEmbedding()`/`dotProduct()` helpers are no longer needed for prediction scoring. The VectorStore query replaces the dual-signal formula that required cluster embeddings.
+> **Migration**: Remove `extractTopicClusters()` from `EmbeddingPageTopicExtractor`. The existing `extractTopics()` method (returning `string[]` labels) remains unchanged. Features that need embeddings can call the embedder directly.
 
 ### Requirement: Pre-summarization limited to top-1 prediction
 The pre-summarizer SHALL summarize only the single highest-confidence prediction instead of the top 3. This reduces LLM summarization calls from 3 to 1.
@@ -97,19 +77,22 @@ The predictive-preload feature SHALL use the domain's `ExtractionPlan.primaryLin
 - **THEN** navigation links, site chrome, and metadata links SHALL be excluded from the prediction context
 
 ### Requirement: Topic preferences in prediction context
-The prediction context SHALL include the user's topic preference profile so the embedding scorer can factor learned interests into prediction confidence. The Predictor SHALL use topic preference scores as a weighted component (0.4) in the embedding scoring formula.
+The prediction context SHALL no longer include the user's topic preference profile as a separate field. The VectorStore query inherently captures topic preferences through stored preference vectors. The `PredictorDeps` interface SHALL require `scoreText` with a `(text: string) => Promise<number>` signature instead of `scoreTopics`.
 
-#### Scenario: Preferences used in embedding scoring formula
-- **WHEN** the predictive-preload feature initializes a prediction cycle
-- **WHEN** the user has stored topic preferences
-- **THEN** the system SHALL fetch the preference profile via `getTopicPreferences` message
-- **THEN** the preference score SHALL be combined with page similarity at weight 0.4 in the scoring formula
+#### Scenario: scoreText dependency replaces old scoring methods
+- **WHEN** the Predictor is constructed
+- **THEN** `PredictorDeps` SHALL include `scoreText: (text: string) => Promise<number>` which delegates to VectorStore scoring via the RPC layer
+- **THEN** `PredictorDeps` SHALL NOT include `scoreTopics` or `embedTexts` directly (these are encapsulated by the RPC handler)
 
-#### Scenario: Graceful degradation without preferences
-- **WHEN** the predictive-preload feature initializes a prediction cycle
-- **WHEN** the preference fetch fails or returns an empty profile
-- **THEN** the system SHALL proceed with prediction using page similarity only
-- **THEN** the preference component SHALL default to 0
+#### Scenario: PredictionContext no longer carries topicPreferences
+- **WHEN** a prediction cycle begins
+- **THEN** `PredictionContext` SHALL NOT include the `topicPreferences` field
+- **THEN** the system SHALL NOT fetch topic preferences via `getTopicPreferences` message
+
+#### Scenario: Graceful operation with empty VectorStore
+- **WHEN** the VectorStore contains no preference entries
+- **THEN** the Predictor SHALL proceed without error
+- **THEN** all confidence scores SHALL be 0
 
 ### Requirement: No post-hoc confidence boosting
 The Predictor SHALL NOT apply any post-hoc confidence score adjustments. Confidence scores from the embedding scoring formula SHALL be used directly after deduplication and clamping to [-1, 1].

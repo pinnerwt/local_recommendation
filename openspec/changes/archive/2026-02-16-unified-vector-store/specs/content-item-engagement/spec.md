@@ -12,14 +12,13 @@ Engagement events SHALL be buffered and processed in batches rather than immedia
 - **WHEN** the batch processing alarm fires (every 5 minutes)
 - **THEN** the processor SHALL load all buffered events
 - **THEN** for each event, for each topic: the processor SHALL embed the topic string via `embedTexts`
-- **THEN** positive events SHALL call `vectorStore.adjustWeight(embedding, +1.0)` and negative events SHALL call `vectorStore.adjustWeight(embedding, -1.0)`
-- **THEN** if no matching entry exists for a topic, the processor SHALL call `vectorStore.insert(topic, delta, embedding)`
+- **THEN** the processor SHALL call `insertVectorEntry(label, weight, embedding)` which delegates to VectorStore's dedup-on-insert (similarity > 0.95 triggers EMA merge, otherwise creates new entry)
 - **THEN** the buffer SHALL be cleared after successful processing
 
 #### Scenario: PreferenceBatchDeps interface updated
 - **WHEN** the batch processor is constructed
 - **THEN** `PreferenceBatchDeps` SHALL include `embedTexts: (texts: string[]) => Promise<number[][]>`
-- **THEN** `PreferenceBatchDeps` SHALL include `vectorStore` with `adjustWeight` and `insert` methods
+- **THEN** `PreferenceBatchDeps` SHALL include `insertVectorEntry: (label: string, weight: number, embedding: number[]) => Promise<void>` which delegates to VectorStore's `insert()` with built-in dedup + EMA merge
 - **THEN** `PreferenceBatchDeps` SHALL NOT include a string-based `adjustWeight(topic, delta)` method
 
 #### Scenario: Buffer survives service worker termination

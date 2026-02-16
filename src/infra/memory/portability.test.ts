@@ -218,6 +218,51 @@ describe('importData', () => {
     expect(result.imported).toBe(1);
     expect(result.skipped).toBe(1);
   });
+
+  it('transforms topicPreferences to vectorEntries on import when vectorEntries is empty', async () => {
+    const data: ExportedData = {
+      _meta: { version: 1, schemaVersion: 3, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 0, history: 0, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0, trendingContent: 0, topicPreferences: 2, vectorEntries: 0 } },
+      signals: [], history: [], pageSummaries: [], temporalPatterns: [], feedback: [], embeddings: [], trendingContent: [],
+      topicPreferences: [
+        { topic: 'react', weight: 0.8, embedding: [0.1, 0.2, 0.3], modelId: 'all-MiniLM-L6-v2', updatedAt: 1000 },
+        { topic: 'typescript', weight: -0.5, embedding: [0.4, 0.5, 0.6], modelId: 'all-MiniLM-L6-v2', updatedAt: 2000 },
+      ],
+      vectorEntries: [],
+    };
+
+    const result = await importData(data, ['topicPreferences']);
+
+    expect(await count('vectorEntries')).toBe(2);
+    const all = await getAll('vectorEntries');
+    const react = all.find((e: { metadata: { label: string } }) => e.metadata.label === 'react');
+    expect(react).toBeDefined();
+    expect(react!.metadata.weight).toBe(0.8);
+    expect(react!.embedding).toEqual([0.1, 0.2, 0.3]);
+    expect(react!.metadata.modelId).toBe('all-MiniLM-L6-v2');
+    expect(react!.metadata.lastSeen).toBe(1000);
+    expect(react!.id).toBeDefined();
+    expect(result.imported).toBe(2);
+  });
+
+  it('skips topicPreferences transform if vectorEntries already has data', async () => {
+    await put('vectorEntries', { id: 'existing-id', embedding: [0.9], metadata: { label: 'existing', weight: 0.5, domain: '', lastSeen: Date.now(), modelId: 'all-MiniLM-L6-v2' } });
+
+    const data: ExportedData = {
+      _meta: { version: 1, schemaVersion: 3, extensionVersion: '1.0.0', exportedAt: new Date().toISOString(), counts: { signals: 0, history: 0, pageSummaries: 0, temporalPatterns: 0, feedback: 0, embeddings: 0, trendingContent: 0, topicPreferences: 1, vectorEntries: 0 } },
+      signals: [], history: [], pageSummaries: [], temporalPatterns: [], feedback: [], embeddings: [], trendingContent: [],
+      topicPreferences: [
+        { topic: 'react', weight: 0.8, embedding: [0.1, 0.2, 0.3], modelId: 'all-MiniLM-L6-v2', updatedAt: 1000 },
+      ],
+      vectorEntries: [],
+    };
+
+    const result = await importData(data, ['topicPreferences']);
+
+    expect(await count('vectorEntries')).toBe(1);
+    const all = await getAll('vectorEntries');
+    expect(all[0]!.id).toBe('existing-id');
+    expect(result.skipped).toBe(1);
+  });
 });
 
 describe('exportAllDataAsJson', () => {

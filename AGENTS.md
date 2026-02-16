@@ -15,3 +15,4 @@ When it comes to LLM provider, use openAI-compatible API format with url, apikey
 A setting page for configurations.
 
 The landing page is built with Next.js with three.js animation.
+Ignore migration. There is no user yet.

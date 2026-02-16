@@ -8,7 +8,6 @@ import {
   getUserSignals,
   getRecentHistory,
   setRecentHistory,
-  getUserEmbedding,
   setUserEmbedding,
   getFeedbackScores,
   setFeedbackScores,
@@ -28,7 +27,6 @@ import { resetFallback } from '../memory/fallback.ts';
 import {
   userSignals as chromeUserSignals,
   recommendationHistory as chromeRecommendationHistory,
-  userEmbedding as chromeUserEmbedding,
   trendingContent as chromeTrendingContent,
   feedbackScores as chromeFeedbackScores,
 } from './settings.ts';
@@ -239,33 +237,6 @@ describe('queryRecentHistory', () => {
   });
 });
 
-describe('setUserEmbedding / getUserEmbedding (IndexedDB)', () => {
-  beforeEach(() => {
-    closeDatabase();
-    resetDatabaseInstance();
-    resetFallback();
-    globalThis.indexedDB = new IDBFactory();
-  });
-
-  it('writes and reads embedding via IndexedDB', async () => {
-    await setUserEmbedding({ javascript: 0.8, react: 0.6 });
-
-    const result = await getUserEmbedding();
-    expect(result).toBeDefined();
-    expect(result!.javascript).toBe(0.8);
-    expect(result!.react).toBe(0.6);
-  });
-
-  it('overwrites previous embedding', async () => {
-    await setUserEmbedding({ javascript: 0.8 });
-    await setUserEmbedding({ python: 0.9 });
-
-    const result = await getUserEmbedding();
-    expect(result).toBeDefined();
-    expect(result!.python).toBe(0.9);
-  });
-});
-
 describe('getLatestEmbedding', () => {
   beforeEach(() => {
     closeDatabase();
@@ -449,14 +420,6 @@ describe('DB fallback to chrome.storage', () => {
     const result = await getRecentHistory();
     expect(result).toHaveLength(1);
     expect(result[0]!.url).toBe('https://fallback-history.com');
-  });
-
-  it('getUserEmbedding falls back to chrome.storage', async () => {
-    await chromeUserEmbedding.setValue({ tech: 0.9 });
-
-    const result = await getUserEmbedding();
-    expect(result).toBeDefined();
-    expect(result!.tech).toBe(0.9);
   });
 
   it('getLatestEmbedding returns undefined on fallback', async () => {

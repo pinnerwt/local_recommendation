@@ -1,15 +1,13 @@
 ## MODIFIED Requirements
 
 ### Requirement: Embedding-based prediction scoring
-The Predictor SHALL score outgoing links using a single VectorStore query instead of a weighted formula combining page similarity and topic preferences. The scoring SHALL be `confidence = vectorStore.score(linkEmbedding, topK=3)`, where the VectorStore returns the weighted mean of the top-K most similar stored preference vectors. The Predictor SHALL no longer require a `scoreTopics` dependency or compute page cluster averages.
+The Predictor SHALL score outgoing links using a single VectorStore query instead of a weighted formula combining page similarity and topic preferences. The scoring SHALL be `confidence = scoreText(link.text)`, where `scoreText` delegates to embedding + VectorStore scoring via the `scoreTopics` RPC handler. The Predictor SHALL no longer compute page cluster averages.
 
 #### Scenario: Links scored by VectorStore query
 - **WHEN** the Predictor processes outgoing links from a page
-- **THEN** each link's text SHALL be embedded via the local embedder
-- **THEN** each link embedding SHALL be passed to `vectorStore.score(linkEmbedding)`
+- **THEN** each link's text SHALL be passed to `scoreText(link.text)` which delegates to embedding + VectorStore scoring via the RPC layer
 - **THEN** the returned score SHALL be used directly as the prediction confidence
 - **THEN** no page cluster embeddings SHALL be computed
-- **THEN** no `scoreTopics` call SHALL be made
 
 #### Scenario: Cold start produces zero confidence
 - **WHEN** the VectorStore is empty (no preferences stored)
@@ -25,11 +23,10 @@ The Predictor SHALL score outgoing links using a single VectorStore query instea
 ### Requirement: Topic preferences in prediction context
 The prediction context SHALL no longer include the user's topic preference profile as a separate field. The VectorStore query inherently captures topic preferences through stored preference vectors. The `PredictorDeps` interface SHALL require `vectorStore` with a `score(embedding: number[]) => Promise<number>` method instead of `scoreTopics`.
 
-#### Scenario: VectorStore dependency replaces scoreTopics
+#### Scenario: scoreText dependency replaces old scoring methods
 - **WHEN** the Predictor is constructed
-- **THEN** `PredictorDeps` SHALL include `vectorStore` with `score` method
-- **THEN** `PredictorDeps` SHALL NOT include `scoreTopics`
-- **THEN** `PredictorDeps` SHALL still include `embedTexts`
+- **THEN** `PredictorDeps` SHALL include `scoreText: (text: string) => Promise<number>` which delegates to VectorStore scoring via the RPC layer
+- **THEN** `PredictorDeps` SHALL NOT include `scoreTopics` or `embedTexts` directly (these are encapsulated by the RPC handler)
 
 #### Scenario: PredictionContext no longer carries topicPreferences
 - **WHEN** a prediction cycle begins

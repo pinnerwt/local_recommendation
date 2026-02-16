@@ -167,6 +167,42 @@ describe('trending content migration', () => {
   });
 });
 
+describe('topicPreferences to vectorEntries migration', () => {
+  it('migrates topicPreferences to vectorEntries on startup', async () => {
+    await put('topicPreferences', { topic: 'react', weight: 0.8, embedding: [0.1, 0.2, 0.3], modelId: 'all-MiniLM-L6-v2', updatedAt: 1000 });
+    await put('topicPreferences', { topic: 'typescript', weight: -0.5, embedding: [0.4, 0.5, 0.6], modelId: 'all-MiniLM-L6-v2', updatedAt: 2000 });
+
+    await migrateFromChromeStorage();
+
+    expect(await count('vectorEntries')).toBe(2);
+    const all = await getAll('vectorEntries');
+    const react = all.find((e: { metadata: { label: string } }) => e.metadata.label === 'react');
+    expect(react).toBeDefined();
+    expect(react!.metadata.weight).toBe(0.8);
+    expect(react!.embedding).toEqual([0.1, 0.2, 0.3]);
+    expect(react!.metadata.modelId).toBe('all-MiniLM-L6-v2');
+    expect(react!.metadata.lastSeen).toBe(1000);
+    expect(react!.id).toBeDefined();
+  });
+
+  it('skips migration if vectorEntries already has data', async () => {
+    await put('vectorEntries', { id: 'existing-id', embedding: [0.9], metadata: { label: 'existing', weight: 0.5, domain: '', lastSeen: Date.now(), modelId: 'all-MiniLM-L6-v2' } });
+    await put('topicPreferences', { topic: 'react', weight: 0.8, embedding: [0.1, 0.2, 0.3], modelId: 'all-MiniLM-L6-v2', updatedAt: 1000 });
+
+    await migrateFromChromeStorage();
+
+    expect(await count('vectorEntries')).toBe(1);
+    const all = await getAll('vectorEntries');
+    expect(all[0]!.id).toBe('existing-id');
+  });
+
+  it('skips migration if topicPreferences is empty', async () => {
+    await migrateFromChromeStorage();
+
+    expect(await count('vectorEntries')).toBe(0);
+  });
+});
+
 describe('empty source', () => {
   it('does nothing when chrome.storage is empty', async () => {
     await migrateFromChromeStorage();

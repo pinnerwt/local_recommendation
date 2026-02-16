@@ -1,4 +1,4 @@
-import { bulkPut, count } from './db.ts';
+import { bulkPut, count, getAll, put } from './db.ts';
 import {
   userSignals,
   recommendationHistory,
@@ -13,6 +13,8 @@ import type {
   HistoryRecord,
   SignalRecord,
   TrendingContentRecord,
+  TopicPreferenceRecord,
+  VectorEntryRecord,
 } from './stores.ts';
 import type { UserSignal } from '../messaging/contracts.ts';
 import type { HistoryEntry, TrendingItem } from '../recommendation/candidate-gen.ts';
@@ -35,6 +37,7 @@ export async function migrateFromChromeStorage(): Promise<void> {
     await migrateEmbedding();
     await migrateFeedback();
     await migrateTrendingContent();
+    await migrateTopicPreferences();
     log.info('migration complete');
   } catch (err) {
     log.error('migration failed, will retry on next startup', err);
@@ -158,6 +161,33 @@ async function migrateTrendingContent(): Promise<void> {
     await trendingContent.setValue([]);
     log.info('migrated trending content', { count: written });
   }
+}
+
+async function migrateTopicPreferences(): Promise<void> {
+  if ((await count('vectorEntries')) > 0) return;
+
+  const records = await getAll('topicPreferences') as TopicPreferenceRecord[];
+  if (records.length === 0) return;
+
+  for (const record of records) {
+    const id = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+    const vectorEntry: VectorEntryRecord = {
+      id,
+      embedding: record.embedding,
+      metadata: {
+        label: record.topic,
+        weight: record.weight,
+        domain: '',
+        lastSeen: record.updatedAt,
+        modelId: record.modelId,
+      },
+    };
+    await put('vectorEntries', vectorEntry);
+  }
+
+  log.info('migrated topic preferences to vector entries', { count: records.length });
 }
 
 async function writeBatched<T>(

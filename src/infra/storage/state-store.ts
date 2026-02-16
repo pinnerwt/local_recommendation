@@ -42,7 +42,6 @@ import { safePut } from '../memory/fallback.ts';
 import {
   userSignals as chromeUserSignals,
   recommendationHistory as chromeRecommendationHistory,
-  userEmbedding as chromeUserEmbedding,
   trendingContent as chromeTrendingContent,
   feedbackScores as chromeFeedbackScores,
 } from './settings.ts';
@@ -293,12 +292,6 @@ export async function queryHistoryByDomain(domain: string): Promise<HistoryRecor
 export async function queryRecentHistory(days: number): Promise<HistoryRecord[]> {
   const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
   return query('history').byIndex('by-lastVisit').above(cutoff, false).execute();
-}
-
-export async function getUserEmbedding(): Promise<TopicVector | undefined> {
-  if (isDbDisabled()) return chromeUserEmbedding.getValue();
-  const latest = await getLatestEmbedding();
-  return latest?.vector;
 }
 
 export async function setUserEmbedding(vector: TopicVector): Promise<void> {

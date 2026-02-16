@@ -35,8 +35,7 @@ Badge relevance scores SHALL be computed in two phases: (1) numeric scoring via 
 
 #### Scenario: ScoringDeps interface updated
 - **WHEN** the scoring module is initialized
-- **THEN** `ScoringDeps` SHALL include `vectorStore` with `score` method
-- **THEN** `ScoringDeps` SHALL include `embedTexts` method
+- **THEN** `ScoringDeps` SHALL include `scoreText: (text: string) => Promise<number>` which delegates to embedding + VectorStore scoring via the `scoreTopics` RPC handler
 - **THEN** `ScoringDeps` SHALL include `generateReasons` for LLM reason generation
 - **THEN** `ScoringDeps` SHALL still include `cacheGet` and `cachePut`
 - **THEN** `ScoringDeps` SHALL NOT include the original `batchScore` that combined scoring and reasoning

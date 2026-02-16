@@ -32,7 +32,6 @@ import {
   setCachedExtractionPlan,
   appendUserSignal,
   queryRecentHistory,
-  getUserEmbedding,
   getTrendingContent,
   getFeedbackScores,
   getRecommendationCheckpoint,

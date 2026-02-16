@@ -22,6 +22,6 @@ The system SHALL compute a real-time "Attention Score" (0-100) for the current p
 
 #### Scenario: AttentionScoreDeps no longer requires getUserEmbedding
 - **WHEN** the AttentionScoreTracker is constructed
-- **THEN** `AttentionScoreDeps` SHALL require `vectorStore` with `score` method and `embedTexts` method
+- **THEN** `AttentionScoreDeps` SHALL require `scoreTopics: (topics: string[]) => Promise<number>` which delegates to VectorStore scoring via the RPC layer
 - **THEN** `AttentionScoreDeps` SHALL NOT include `getUserEmbedding`
 - **THEN** no sparse TopicVector or sparse `cosineSimilarity` SHALL be used

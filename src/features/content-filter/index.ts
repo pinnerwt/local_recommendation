@@ -16,7 +16,6 @@ let dimmer: SectionDimmer | null = null;
 let highlighter: Highlighter | null = null;
 let detector: DistractionDetector | null = null;
 
-let cachedEmbedding: Record<string, number> | null = null;
 const log = createLogger('feature:content-filter');
 
 const sectionScores = new Map<
@@ -104,44 +103,7 @@ function extractTopicsFromText(text: string): string[] {
     .map(([topic]) => topic);
 }
 
-function embeddingFromRecommendations(
-  recommendations: Array<{ title: string; summary: string }>,
-): Record<string, number> {
-  const embedding: Record<string, number> = {};
-  for (const recommendation of recommendations) {
-    const text = `${recommendation.title} ${recommendation.summary}`;
-    for (const token of tokenize(text)) {
-      embedding[token] = (embedding[token] ?? 0) + 1;
-    }
-  }
-  return embedding;
-}
 
-async function getUserEmbedding(): Promise<Record<string, number>> {
-  if (cachedEmbedding) {
-    return cachedEmbedding;
-  }
-
-  const pageTopics = extractTopicsFromText(document.body?.textContent ?? '');
-  const currentUrl = getCurrentUrl();
-  const recommendations = await sendMessage('getRecommendations', {
-    url: currentUrl,
-    domain: toDomain(currentUrl),
-    title: document.title ?? '',
-    topics: pageTopics,
-  });
-
-  cachedEmbedding = embeddingFromRecommendations(recommendations);
-  if (Object.keys(cachedEmbedding).length === 0) {
-    const fallbackEmbedding: Record<string, number> = {};
-    for (const topic of pageTopics) {
-      fallbackEmbedding[topic] = 1;
-    }
-    cachedEmbedding = fallbackEmbedding;
-  }
-
-  return cachedEmbedding;
-}
 
 function ensureOriginalStyles(element: HTMLElement): void {
   if (originalStyles.has(element)) {
