@@ -16,6 +16,7 @@ import {
   createUpNextBubbleController,
   type BubbleDeps,
   type BubbleState,
+  type BubbleItem,
 } from './up-next-bubble.ts';
 
 const sendMessageStub = mock(async (_type: string, _payload?: unknown): Promise<unknown> => '[]');
@@ -117,6 +118,56 @@ describe('Predictor', () => {
 
     expect(result).toEqual([]);
   });
+
+  it('preserves negative confidence values', async () => {
+    deps.llmPredict = mock(async () => [
+      { url: 'https://example.com/neg', title: 'Negative', confidence: -0.5 },
+    ]);
+    predictor = new Predictor(deps);
+
+    const result = await predictor.predict(context);
+
+    expect(result[0]!.confidence).toBe(-0.5);
+  });
+
+  it('clamps confidence at lower bound -1', async () => {
+    deps.llmPredict = mock(async () => [
+      { url: 'https://example.com/low', title: 'Too Low', confidence: -2.0 },
+    ]);
+    predictor = new Predictor(deps);
+
+    const result = await predictor.predict(context);
+
+    expect(result[0]!.confidence).toBe(-1.0);
+  });
+
+  it('clamps confidence at upper bound 1', async () => {
+    deps.llmPredict = mock(async () => [
+      { url: 'https://example.com/high', title: 'Too High', confidence: 1.5 },
+    ]);
+    predictor = new Predictor(deps);
+
+    const result = await predictor.predict(context);
+
+    expect(result[0]!.confidence).toBe(1.0);
+  });
+
+  it('sorts mixed positive and negative confidences correctly', async () => {
+    deps.llmPredict = mock(async () => [
+      { url: 'https://example.com/a', title: 'A', confidence: -0.3 },
+      { url: 'https://example.com/b', title: 'B', confidence: 0.9 },
+      { url: 'https://example.com/c', title: 'C', confidence: 0.4 },
+    ]);
+    predictor = new Predictor(deps);
+
+    const result = await predictor.predict(context);
+
+    expect(result.map((p) => p.url)).toEqual([
+      'https://example.com/b',
+      'https://example.com/c',
+      'https://example.com/a',
+    ]);
+  });
 });
 
 describe('PreSummarizer', () => {
@@ -127,8 +178,8 @@ describe('PreSummarizer', () => {
     { url: 'https://example.com/a', title: 'A', confidence: 0.95 },
     { url: 'https://example.com/b', title: 'B', confidence: 0.85 },
     { url: 'https://example.com/c', title: 'C', confidence: 0.75 },
-    { url: 'https://example.com/d', title: 'D', confidence: 0.65 },
-    { url: 'https://example.com/e', title: 'E', confidence: 0.55 },
+    { url: 'https://example.com/d', title: 'D', confidence: 0.25 },
+    { url: 'https://example.com/e', title: 'E', confidence: 0.15 },
   ];
 
   beforeEach(() => {
@@ -171,11 +222,24 @@ describe('PreSummarizer', () => {
     expect(deps.cachePut).not.toHaveBeenCalled();
   });
 
-  it('only summarizes predictions with confidence > 0.6', async () => {
+  it('only summarizes predictions with confidence > 0.3', async () => {
     const result = await preSummarizer.preSummarize(predictions);
 
+    expect(result.some((s) => s.url === 'https://example.com/d')).toBe(false);
     expect(result.some((s) => s.url === 'https://example.com/e')).toBe(false);
     expect(deps.fetchAndExtract).toHaveBeenCalledTimes(3);
+  });
+
+  it('filters out predictions with negative confidence', async () => {
+    const negPredictions: Prediction[] = [
+      { url: 'https://example.com/pos', title: 'Positive', confidence: 0.8 },
+      { url: 'https://example.com/neg', title: 'Negative', confidence: -0.5 },
+    ];
+
+    const result = await preSummarizer.preSummarize(negPredictions);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]!.url).toBe('https://example.com/pos');
   });
 
   it('rate-limits to top 3 predictions', async () => {
@@ -213,10 +277,15 @@ describe('UpNextBubbleController', () => {
   let deps: BubbleDeps;
   let controller: ReturnType<typeof createUpNextBubbleController>;
 
-  const prediction: Prediction = {
-    url: 'https://example.com/next',
-    title: 'Next article',
-    confidence: 0.82,
+  const predA: Prediction = {
+    url: 'https://example.com/a',
+    title: 'Article A',
+    confidence: 0.9,
+  };
+  const predB: Prediction = {
+    url: 'https://example.com/b',
+    title: 'Article B',
+    confidence: 0.7,
   };
 
   beforeEach(() => {
@@ -231,69 +300,108 @@ describe('UpNextBubbleController', () => {
     return controller.getState();
   }
 
-  it('initial state: not visible, no prediction', () => {
+  it('initial state: not visible, empty items', () => {
     expect(state()).toEqual({
       visible: false,
-      prediction: null,
-      summary: null,
+      items: [],
       dismissed: false,
     });
   });
 
-  it('show sets visible=true with prediction and summary', () => {
-    controller.show(prediction, 'Quick summary');
+  it('show sets visible=true with items', () => {
+    const items: BubbleItem[] = [
+      { prediction: predA, summary: 'Summary A' },
+      { prediction: predB, summary: 'Summary B' },
+    ];
+    controller.show(items);
 
-    expect(state()).toEqual({
-      visible: true,
-      prediction,
-      summary: 'Quick summary',
-      dismissed: false,
-    });
+    expect(state().visible).toBe(true);
+    expect(state().items).toHaveLength(2);
+    expect(state().items[0]!.prediction.url).toBe('https://example.com/a');
+    expect(state().items[1]!.summary).toBe('Summary B');
   });
 
-  it('navigate calls onNavigate with prediction URL', () => {
-    controller.show(prediction, 'Quick summary');
+  it('show with single item works correctly', () => {
+    controller.show([{ prediction: predA, summary: 'Summary A' }]);
 
-    controller.navigate();
+    expect(state().visible).toBe(true);
+    expect(state().items).toHaveLength(1);
+  });
+
+  it('navigate(url) calls onNavigate with correct URL', () => {
+    controller.show([
+      { prediction: predA, summary: 'Summary A' },
+      { prediction: predB, summary: 'Summary B' },
+    ]);
+
+    controller.navigate('https://example.com/b');
 
     expect(deps.onNavigate).toHaveBeenCalledTimes(1);
-    expect(deps.onNavigate).toHaveBeenCalledWith('https://example.com/next');
+    expect(deps.onNavigate).toHaveBeenCalledWith('https://example.com/b');
   });
 
-  it('dismiss sets dismissed=true and calls onDismiss with prediction', () => {
-    controller.show(prediction, 'Quick summary');
+  it('navigate(url) with unknown URL is no-op', () => {
+    controller.show([{ prediction: predA, summary: 'Summary A' }]);
 
-    controller.dismiss();
+    controller.navigate('https://example.com/unknown');
 
-    expect(state().dismissed).toBe(true);
-    expect(state().visible).toBe(false);
+    expect(deps.onNavigate).not.toHaveBeenCalled();
+  });
+
+  it('dismiss(url) calls onDismiss with matching prediction and removes item', () => {
+    controller.show([
+      { prediction: predA, summary: 'Summary A' },
+      { prediction: predB, summary: 'Summary B' },
+    ]);
+
+    controller.dismiss('https://example.com/a');
+
     expect(deps.onDismiss).toHaveBeenCalledTimes(1);
-    expect(deps.onDismiss).toHaveBeenCalledWith(prediction);
+    expect(deps.onDismiss).toHaveBeenCalledWith(predA);
+    expect(state().items).toHaveLength(1);
+    expect(state().items[0]!.prediction.url).toBe('https://example.com/b');
+    expect(state().visible).toBe(true);
   });
 
-  it('cannot show after dismissed and stays hidden', () => {
-    controller.show(prediction, 'Quick summary');
-    controller.dismiss();
+  it('dismiss last item hides bubble and sets dismissed', () => {
+    controller.show([{ prediction: predA, summary: 'Summary A' }]);
 
-    controller.show(prediction, 'Another summary');
+    controller.dismiss('https://example.com/a');
 
     expect(state().visible).toBe(false);
-    expect(state().summary).toBe(null);
+    expect(state().dismissed).toBe(true);
+    expect(state().items).toHaveLength(0);
+  });
+
+  it('dismiss(url) on already-dismissed URL is no-op', () => {
+    controller.show([{ prediction: predA, summary: 'Summary A' }]);
+    controller.dismiss('https://example.com/a');
+
+    controller.dismiss('https://example.com/a');
+
+    expect(deps.onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('show after all dismissed stays hidden until reset', () => {
+    controller.show([{ prediction: predA, summary: 'Summary A' }]);
+    controller.dismiss('https://example.com/a');
+
+    controller.show([{ prediction: predB, summary: 'Summary B' }]);
+
+    expect(state().visible).toBe(false);
+    expect(state().items).toHaveLength(0);
   });
 
   it('reset clears dismissed state for new page', () => {
-    controller.show(prediction, 'Quick summary');
-    controller.dismiss();
+    controller.show([{ prediction: predA, summary: 'Summary A' }]);
+    controller.dismiss('https://example.com/a');
 
     controller.reset();
-    controller.show(prediction, 'New page summary');
+    controller.show([{ prediction: predB, summary: 'Summary B' }]);
 
-    expect(state()).toEqual({
-      visible: true,
-      prediction,
-      summary: 'New page summary',
-      dismissed: false,
-    });
+    expect(state().visible).toBe(true);
+    expect(state().items).toHaveLength(1);
+    expect(state().items[0]!.prediction.url).toBe('https://example.com/b');
   });
 });
 

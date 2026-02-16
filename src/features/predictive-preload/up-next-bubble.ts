@@ -1,9 +1,13 @@
 import type { Prediction } from './predictor.ts';
 
+export interface BubbleItem {
+  prediction: Prediction;
+  summary: string;
+}
+
 export interface BubbleState {
   visible: boolean;
-  prediction: Prediction | null;
-  summary: string | null;
+  items: BubbleItem[];
   dismissed: boolean;
 }
 
@@ -14,16 +18,15 @@ export interface BubbleDeps {
 
 export interface UpNextBubbleController {
   getState: () => BubbleState;
-  show: (prediction: Prediction, summary: string) => void;
-  navigate: () => void;
-  dismiss: () => void;
+  show: (items: BubbleItem[]) => void;
+  navigate: (url: string) => void;
+  dismiss: (url: string) => void;
   reset: () => void;
 }
 
 const initialState = (): BubbleState => ({
   visible: false,
-  prediction: null,
-  summary: null,
+  items: [],
   dismissed: false,
 });
 
@@ -33,47 +36,40 @@ export function createUpNextBubbleController(
   let state: BubbleState = initialState();
 
   return {
-    getState: () => ({ ...state }),
+    getState: () => ({ ...state, items: [...state.items] }),
 
-    show(prediction, summary) {
+    show(items) {
       if (state.dismissed) {
-        state = {
-          ...state,
-          visible: false,
-          prediction: null,
-          summary: null,
-        };
+        state = { ...state, visible: false, items: [] };
         return;
       }
 
       state = {
         visible: true,
-        prediction,
-        summary,
+        items,
         dismissed: false,
       };
     },
 
-    navigate() {
-      if (!state.visible || !state.prediction) {
-        return;
-      }
+    navigate(url) {
+      const item = state.items.find((i) => i.prediction.url === url);
+      if (!item) return;
 
-      deps.onNavigate(state.prediction.url);
+      deps.onNavigate(url);
     },
 
-    dismiss() {
-      if (!state.prediction) {
-        return;
-      }
+    dismiss(url) {
+      const item = state.items.find((i) => i.prediction.url === url);
+      if (!item) return;
 
-      deps.onDismiss(state.prediction);
-      state = {
-        visible: false,
-        prediction: null,
-        summary: null,
-        dismissed: true,
-      };
+      deps.onDismiss(item.prediction);
+      const remaining = state.items.filter((i) => i.prediction.url !== url);
+
+      if (remaining.length === 0) {
+        state = { visible: false, items: [], dismissed: true };
+      } else {
+        state = { ...state, items: remaining };
+      }
     },
 
     reset() {
