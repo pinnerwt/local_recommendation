@@ -2,7 +2,6 @@ import type { FeatureModule } from '../../infra/ui/feature-registry.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
 import type { ExtractionPlan, UserSignal } from '../../infra/messaging/contracts.ts';
 import { createLogger } from '../../infra/logging/logger.ts';
-import { extractJsonFromLlm } from '../../infra/llm/extract-json.ts';
 import { extractPrimaryLinks } from '../../infra/extraction/link-extractor.ts';
 import {
   Predictor,
@@ -43,9 +42,7 @@ function toDomain(url: string): string {
 
 async function getPageTopics(): Promise<string[]> {
   if (!topicExtractor) return [];
-  const embedded = await topicExtractor.extractTopics();
-  if (embedded.length > 0) return embedded;
-  return topicExtractor.extractCandidates().slice(0, 5);
+  return topicExtractor.extractParagraphs();
 }
 
 function createBubbleElement(container: HTMLElement): HTMLDivElement {
@@ -198,7 +195,7 @@ const predictivePreloadModule: FeatureModule = {
         void sendMessage('openBackgroundTab', { url });
         void sendMessage('bufferEngagementEvent', {
           type: 'positive',
-          topics: topicExtractor?.extractCandidates().slice(0, 5) ?? [],
+          topics: topicExtractor?.extractParagraphs().slice(0, 5) ?? [],
           url,
         });
       },
@@ -251,21 +248,14 @@ const predictivePreloadModule: FeatureModule = {
     });
 
     topicExtractor = createEmbeddingPageTopicExtractor({
-      getTextContent: () => {
+      getContentElement: () => {
         const selector = activePlan?.contentSelector;
         if (selector) {
-          const container = document.querySelector(selector);
-          if (container) {
-            const clone = container.cloneNode(true) as HTMLElement;
-            for (const strip of activePlan?.stripSelectors ?? []) {
-              clone.querySelectorAll(strip).forEach((el) => el.remove());
-            }
-            return clone.textContent ?? '';
-          }
+          const el = document.querySelector(selector);
+          if (el instanceof HTMLElement) return el;
         }
-        return document.body?.textContent ?? '';
+        return document.body;
       },
-      getContentSelector: () => activePlan?.contentSelector ?? null,
       getStripSelectors: () => activePlan?.stripSelectors ?? [],
       embed: async (texts: string[]) => {
         return sendMessage('embedTexts', { texts });
@@ -275,21 +265,7 @@ const predictivePreloadModule: FeatureModule = {
     void initialize();
 
     contentTracker = createContentItemTracker({
-      extractTopics: async (text) => {
-        try {
-          const response = await sendMessage('requestCompletion', {
-            messages: [
-              { role: 'system', content: 'Extract 3-5 semantic topic tags from this text. Return JSON array of strings.' },
-              { role: 'user', content: text.slice(0, 1000) },
-            ],
-            featureId: 'predictive-preload',
-          });
-          const parsed = JSON.parse(extractJsonFromLlm(response));
-          return Array.isArray(parsed) ? parsed.filter((t): t is string => typeof t === 'string') : [];
-        } catch {
-          return [];
-        }
-      },
+      extractTopics: async (text) => [text],
       onPositiveEngagement: (item) => {
         if (item.topics.length > 0) {
           void sendMessage('bufferEngagementEvent', {

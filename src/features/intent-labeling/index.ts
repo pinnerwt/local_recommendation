@@ -5,30 +5,12 @@ import { getBadgeColor, getBadgeTooltip, type BadgeColor } from './badge-logic.t
 import { detectLinkHeavyPage } from './page-detector.ts';
 import { scoreLinks, type ScoringDeps } from './scoring.ts';
 import { extractJsonFromLlm } from '../../infra/llm/extract-json.ts';
+import { splitIntoParagraphs } from '../../infra/extraction/paragraph-splitter.ts';
 
 const INTENT_BADGE_ATTR = 'data-intent-badge';
 
 const cache = new Map<string, { score: number; reason: string }>();
-let cachedTopics: string[] | null = null;
-
-const STOPWORDS = new Set([
-  'the',
-  'this',
-  'that',
-  'with',
-  'from',
-  'have',
-  'about',
-  'your',
-  'into',
-  'there',
-  'their',
-  'were',
-  'which',
-  'would',
-  'could',
-  'should',
-]);
+let cachedParagraphs: string[] | null = null;
 
 const BADGE_HEX_BY_COLOR: Record<BadgeColor, string> = {
   green: '#22c55e',
@@ -59,34 +41,19 @@ function toScoringLinks(anchors: HTMLAnchorElement[]): Array<{ url: string; text
   }));
 }
 
-function extractTopicsFromText(text: string): string[] {
-  const tokens = text
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((token) => token.length > 2 && !STOPWORDS.has(token));
-
-  const frequencies = new Map<string, number>();
-  for (const token of tokens) {
-    frequencies.set(token, (frequencies.get(token) ?? 0) + 1);
-  }
-
-  return [...frequencies.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 8)
-    .map(([token]) => token);
-}
-
 async function generateReasons(
   links: Array<{ url: string; text: string; score: number }>,
 ): Promise<Array<{ url: string; reason: string }>> {
-  if (!cachedTopics) {
-    cachedTopics = extractTopicsFromText(document.body?.textContent ?? '');
+  if (!cachedParagraphs) {
+    cachedParagraphs = splitIntoParagraphs({
+      getContentElement: () => document.body,
+      getStripSelectors: () => ['nav', 'footer', 'aside', '.sidebar', '[role="navigation"]'],
+    });
   }
 
   const topicContext =
-    cachedTopics.length > 0
-      ? `Generate a brief relevance reason for each link relative to: ${cachedTopics.join(', ')}.`
+    cachedParagraphs.length > 0
+      ? `Generate a brief relevance reason for each link relative to the following page context:\n${cachedParagraphs.slice(0, 3).join('\n\n')}`
       : "Generate a brief relevance reason for each link relative to the page content.";
 
   const response = await sendMessage('requestCompletion', {
@@ -200,7 +167,7 @@ const intentLabelingModule: FeatureModule = {
       badge.remove();
     }
     cache.clear();
-    cachedTopics = null;
+    cachedParagraphs = null;
   },
 };
 

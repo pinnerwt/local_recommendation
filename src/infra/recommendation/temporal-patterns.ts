@@ -1,3 +1,5 @@
+import { clusterByEmbedding } from '../vector-store/embedding-cluster.ts';
+
 export interface BrowsingEvent {
   timestamp: number;
   topics: string[];
@@ -11,6 +13,10 @@ export interface TemporalPattern {
   confidence: number;
 }
 
+export interface DetectorDeps {
+  embedTexts: (texts: string[]) => Promise<number[][]>;
+}
+
 interface DetectOptions {
   decayDays?: number;
   now?: number;
@@ -21,9 +27,12 @@ const MIN_OCCURRENCES = 5;
 const MIN_CONFIDENCE = 0.7;
 const DEFAULT_DECAY_DAYS = 14;
 const SLOT_SIZE_HOURS = 2;
+const TOPIC_CLUSTER_THRESHOLD = 0.7;
 
 export class TemporalPatternDetector {
-  detect(events: BrowsingEvent[], options: DetectOptions = {}): TemporalPattern[] {
+  constructor(private readonly deps: DetectorDeps) {}
+
+  async detect(events: BrowsingEvent[], options: DetectOptions = {}): Promise<TemporalPattern[]> {
     const now = options.now ?? Date.now();
     const decayDays = options.decayDays ?? DEFAULT_DECAY_DAYS;
     const decayMs = decayDays * 24 * 60 * 60 * 1000;
@@ -55,10 +64,10 @@ export class TemporalPatternDetector {
     return buckets;
   }
 
-  private extractPatterns(
+  private async extractPatterns(
     buckets: Map<string, BrowsingEvent[]>,
     totalEvents: number,
-  ): TemporalPattern[] {
+  ): Promise<TemporalPattern[]> {
     const slotGroups = new Map<string, { days: Set<string>; events: BrowsingEvent[] }>();
 
     for (const [key, events] of buckets) {
@@ -77,17 +86,22 @@ export class TemporalPatternDetector {
       const confidence = group.events.length / totalEvents;
       if (confidence < MIN_CONFIDENCE) continue;
 
-      const topicCounts = new Map<string, number>();
+      const allTopics: string[] = [];
       for (const event of group.events) {
         for (const topic of event.topics) {
-          topicCounts.set(topic, (topicCounts.get(topic) ?? 0) + 1);
+          allTopics.push(topic);
         }
       }
 
-      const topics = [...topicCounts.entries()]
-        .sort((a, b) => b[1] - a[1])
+      if (allTopics.length === 0) continue;
+
+      const unique = [...new Set(allTopics)];
+      const embeddings = await this.deps.embedTexts(unique);
+      const clusters = clusterByEmbedding(unique, embeddings, TOPIC_CLUSTER_THRESHOLD);
+
+      const topics = clusters
         .slice(0, 5)
-        .map(([t]) => t);
+        .map((c) => c.representative);
 
       patterns.push({
         timeSlot,

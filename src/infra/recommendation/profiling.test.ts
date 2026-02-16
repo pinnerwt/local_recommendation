@@ -93,8 +93,30 @@ describe('SignalCollector', () => {
 describe('TemporalPatternDetector', () => {
   let detector: TemporalPatternDetector;
 
+  function hashString(s: string): number {
+    let hash = 0;
+    for (let i = 0; i < s.length; i++) {
+      hash = ((hash << 5) - hash + s.charCodeAt(i)) | 0;
+    }
+    return Math.abs(hash);
+  }
+
+  function makeEmbeddingVector(seed: number): number[] {
+    const vec = new Array(384).fill(0);
+    const startIdx = (seed * 7) % 384;
+    vec[startIdx] = 1;
+    vec[(startIdx + 1) % 384] = Math.sin(seed);
+    vec[(startIdx + 2) % 384] = Math.cos(seed);
+    const norm = Math.sqrt(vec.reduce((sum: number, v: number) => sum + v * v, 0));
+    for (let i = 0; i < 384; i++) vec[i] /= norm;
+    return vec;
+  }
+
+  const mockEmbedTexts = async (texts: string[]) =>
+    texts.map((t) => makeEmbeddingVector(hashString(t)));
+
   beforeEach(() => {
-    detector = new TemporalPatternDetector();
+    detector = new TemporalPatternDetector({ embedTexts: mockEmbedTexts });
   });
 
   function createEvents(
@@ -111,44 +133,44 @@ describe('TemporalPatternDetector', () => {
     }));
   }
 
-  it('detects pattern with >=5 occurrences', () => {
+  it('detects pattern with >=5 occurrences', async () => {
     const events = createEvents(6, 10, 1, ['technical-docs']);
-    const patterns = detector.detect(events);
+    const patterns = await detector.detect(events);
     expect(patterns.length).toBeGreaterThanOrEqual(1);
     expect(patterns[0]!.topics).toContain('technical-docs');
   });
 
-  it('does not surface pattern with fewer than 5 occurrences', () => {
+  it('does not surface pattern with fewer than 5 occurrences', async () => {
     const events = createEvents(3, 10, 1, ['tech']);
-    const patterns = detector.detect(events);
+    const patterns = await detector.detect(events);
     expect(patterns).toHaveLength(0);
   });
 
-  it('requires minimum 0.7 confidence', () => {
+  it('requires minimum 0.7 confidence', async () => {
     const events = createEvents(5, 10, 1, ['docs']);
-    const patterns = detector.detect(events);
+    const patterns = await detector.detect(events);
     for (const p of patterns) {
       expect(p.confidence).toBeGreaterThanOrEqual(0.7);
     }
   });
 
-  it('groups by time slot and day of week', () => {
+  it('groups by time slot and day of week', async () => {
     const mondayMorning = createEvents(6, 9, 0, ['news']);
-    const patterns = detector.detect(mondayMorning);
+    const patterns = await detector.detect(mondayMorning);
     if (patterns.length > 0) {
       expect(patterns[0]!.timeSlot).toBeDefined();
       expect(patterns[0]!.days.length).toBeGreaterThan(0);
     }
   });
 
-  it('applies 2-week decay to old events', () => {
+  it('applies 2-week decay to old events', async () => {
     const now = Date.now();
     const oldEvents: BrowsingEvent[] = Array.from({ length: 10 }, (_, i) => ({
       timestamp: now - (30 + i) * 24 * 60 * 60 * 1000,
       topics: ['stale-topic'],
       domain: 'old.com',
     }));
-    const patterns = detector.detect(oldEvents, { decayDays: 14, now });
+    const patterns = await detector.detect(oldEvents, { decayDays: 14, now });
     expect(patterns).toHaveLength(0);
   });
 });

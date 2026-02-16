@@ -1,4 +1,9 @@
 import type { FeedItem } from './feed-loader.ts';
+import { clusterByEmbedding } from '../../infra/vector-store/embedding-cluster.ts';
+
+export interface AssemblyDeps {
+  embedTexts: (texts: string[]) => Promise<number[][]>;
+}
 
 export interface AssemblyOptions {
   maxPerSourceType?: number;
@@ -11,23 +16,47 @@ const DEFAULT_MAX_SOURCE_RATIO = 0.4;
 const DEFAULT_MIN_DOMAINS_FIRST_TEN = 3;
 const DEFAULT_EXPLORATORY_RATIO = 0.3;
 const DEFAULT_PAGE_SIZE = 20;
+const EXPLORATORY_SIMILARITY_THRESHOLD = 0.7;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function buildTopicFrequency(items: FeedItem[]): Map<string, number> {
-  const frequencies = new Map<string, number>();
+async function classifyExploratory(
+  items: FeedItem[],
+  deps: AssemblyDeps,
+): Promise<Set<string>> {
+  const allTopics: string[] = [];
+  const topicToItems = new Map<string, string[]>();
+
   for (const item of items) {
     for (const topic of item.topics) {
-      frequencies.set(topic, (frequencies.get(topic) ?? 0) + 1);
+      if (!topicToItems.has(topic)) {
+        allTopics.push(topic);
+        topicToItems.set(topic, []);
+      }
+      topicToItems.get(topic)!.push(item.url);
     }
   }
-  return frequencies;
-}
 
-function isExploratory(item: FeedItem, topicFrequency: Map<string, number>): boolean {
-  return item.topics.some((topic) => (topicFrequency.get(topic) ?? 0) === 1);
+  if (allTopics.length === 0) return new Set();
+
+  const embeddings = await deps.embedTexts(allTopics);
+  const clusters = clusterByEmbedding(allTopics, embeddings, EXPLORATORY_SIMILARITY_THRESHOLD);
+
+  const exploratoryUrls = new Set<string>();
+  for (const cluster of clusters) {
+    if (cluster.members.length <= 1) {
+      for (const topic of cluster.members) {
+        const urls = topicToItems.get(topic) ?? [];
+        for (const url of urls) {
+          exploratoryUrls.add(url);
+        }
+      }
+    }
+  }
+
+  return exploratoryUrls;
 }
 
 function enforceSourceRatio(items: FeedItem[], maxRatio: number): FeedItem[] {
@@ -97,7 +126,11 @@ function enforceDomainDiversity(items: FeedItem[], minDomainsInFirst10: number):
   return [...picked, ...remaining];
 }
 
-export function assembleFeed(items: FeedItem[], options: AssemblyOptions = {}): FeedItem[] {
+export async function assembleFeed(
+  items: FeedItem[],
+  deps: AssemblyDeps,
+  options: AssemblyOptions = {},
+): Promise<FeedItem[]> {
   const maxSourceRatio = clamp(
     options.maxPerSourceType ?? DEFAULT_MAX_SOURCE_RATIO,
     0,
@@ -118,9 +151,9 @@ export function assembleFeed(items: FeedItem[], options: AssemblyOptions = {}): 
   }
 
   const deduped = [...new Map(items.map((item) => [item.url, item])).values()];
-  const topicFrequency = buildTopicFrequency(deduped);
-  const exploratoryItems = deduped.filter((item) => isExploratory(item, topicFrequency));
-  const coreItems = deduped.filter((item) => !isExploratory(item, topicFrequency));
+  const exploratoryUrls = await classifyExploratory(deduped, deps);
+  const exploratoryItems = deduped.filter((item) => exploratoryUrls.has(item.url));
+  const coreItems = deduped.filter((item) => !exploratoryUrls.has(item.url));
 
   const targetExploratory = Math.ceil(deduped.length * exploratoryRatio);
   const selected: FeedItem[] = [];

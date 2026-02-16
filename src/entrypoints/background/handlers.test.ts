@@ -101,7 +101,7 @@ describe('background message handlers', () => {
       } as ExtractionPlan)),
       cacheExtractionPlan: mock(async (_domain: string, _plan: ExtractionPlan) => {}),
       getTopicPreferences: mock(async () => ({ 'AI': 1.0, 'cooking': -0.5 })),
-      scoreTopics: mock(async (topics: string[]) => topics.length * 0.5),
+       scoreTopics: mock(async (_topics: string[]) => 0.5),
       bufferEngagementEvent: mock(async () => {}),
       embedTexts: mock(async (texts: string[]) => texts.map(() => [0.1, 0.2, 0.3])),
       fetchPageViaTab: mock(async (url: string) => ({ content: 'page content for ' + url })),
@@ -477,7 +477,7 @@ describe('background message handlers', () => {
     const handler = handlers.scoreTopics as RegisteredHandler<'scoreTopics'>;
     const result = await handler({ data: { topics: ['AI', 'productivity'] } });
     expect(deps.scoreTopics).toHaveBeenCalledWith(['AI', 'productivity']);
-    expect(result).toBe(1.0);
+    expect(result).toBe(0.5);
   });
 
   it('bufferEngagementEvent calls deps.bufferEngagementEvent with event data', async () => {

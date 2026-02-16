@@ -3,8 +3,16 @@ import { describe, it, expect, mock } from 'bun:test';
 import type { RecommendedPage } from '../../infra/messaging/contracts.ts';
 import type { FeedItem } from '../../features/discovery-feed/feed-loader.ts';
 import { toCardViewModel } from '../../features/discovery-feed/micro-insight-card.ts';
-import { assembleFeed, getPage } from '../../features/discovery-feed/feed-assembly.ts';
+import { assembleFeed, getPage, type AssemblyDeps } from '../../features/discovery-feed/feed-assembly.ts';
 import { mapRecommendationsToFeedItems } from './feed-mapping.ts';
+
+const mockDeps: AssemblyDeps = {
+  embedTexts: async (texts) => texts.map((_, i) => {
+    const vec = new Array(384).fill(0);
+    vec[i % 384] = 1;
+    return vec;
+  }),
+};
 
 function createRecommendation(overrides: Partial<RecommendedPage> = {}): RecommendedPage {
   return {
@@ -104,7 +112,7 @@ describe('mapRecommendationsToFeedItems', () => {
 });
 
 describe('newtab feed pipeline', () => {
-  it('maps recommendations then assembles into a diverse feed', () => {
+  it('maps recommendations then assembles into a diverse feed', async () => {
     const recs: RecommendedPage[] = [
       createRecommendation({ url: 'https://a.dev/1', source: 'in-network' }),
       createRecommendation({ url: 'https://b.dev/2', source: 'out-of-network' }),
@@ -113,7 +121,7 @@ describe('newtab feed pipeline', () => {
     ];
 
     const items = mapRecommendationsToFeedItems(recs);
-    const assembled = assembleFeed(items);
+    const assembled = await assembleFeed(items, mockDeps);
 
     expect(assembled.length).toBeGreaterThan(0);
     expect(assembled.length).toBeLessThanOrEqual(4);
@@ -161,9 +169,9 @@ describe('newtab feed pipeline', () => {
 });
 
 describe('newtab empty and loading states', () => {
-  it('empty recommendations produce empty assembled feed', () => {
+  it('empty recommendations produce empty assembled feed', async () => {
     const items = mapRecommendationsToFeedItems([]);
-    const assembled = assembleFeed(items);
+    const assembled = await assembleFeed(items, mockDeps);
     expect(assembled).toEqual([]);
   });
 

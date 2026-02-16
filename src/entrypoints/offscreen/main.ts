@@ -59,7 +59,7 @@ async function scoreTopics(topics: string[]): Promise<number> {
   for (const embedding of embeddings) {
     total += await vectorStore.score(embedding);
   }
-  return total;
+  return total / embeddings.length;
 }
 
 void initializeOffscreenWiring({

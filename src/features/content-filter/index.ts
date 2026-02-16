@@ -43,25 +43,6 @@ const LOW_SCORE_THRESHOLD = 30;
 const HIGH_SCORE_THRESHOLD = 80;
 const TICK_INTERVAL_MS = 10_000;
 
-const STOPWORDS = new Set([
-  'the',
-  'this',
-  'that',
-  'with',
-  'from',
-  'have',
-  'about',
-  'your',
-  'into',
-  'there',
-  'their',
-  'were',
-  'which',
-  'would',
-  'could',
-  'should',
-]);
-
 function toDomain(url: string): string {
   try {
     return new URL(url).hostname;
@@ -83,25 +64,7 @@ function getCurrentUrl(): string {
   return 'about:blank';
 }
 
-function tokenize(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((token) => token.length > 2 && !STOPWORDS.has(token));
-}
 
-function extractTopicsFromText(text: string): string[] {
-  const tokens = tokenize(text);
-  const frequencies = new Map<string, number>();
-  for (const token of tokens) {
-    frequencies.set(token, (frequencies.get(token) ?? 0) + 1);
-  }
-  return [...frequencies.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 8)
-    .map(([topic]) => topic);
-}
 
 
 
@@ -301,9 +264,9 @@ async function processSection(element: HTMLElement): Promise<void> {
   processedSections.add(element);
 
   const sectionId = getOrCreateSectionId(element);
-  const sectionTopics = extractTopicsFromText(element.textContent ?? '');
-  const sectionTopic = sectionTopics[0] ?? 'general';
-  const score = await tracker.computeInitialScore(sectionTopics);
+  const sectionText = (element.textContent ?? '').slice(0, 1500);
+  const sectionTopic = sectionText.split(/\s+/).slice(0, 3).join(' ') || 'general';
+  const score = await tracker.computeInitialScore([sectionText]);
 
   sectionScores.set(sectionId, {
     element,
@@ -377,7 +340,7 @@ async function setupSections(): Promise<void> {
 async function initialize(): Promise<void> {
   tracker = new AttentionScoreTracker({
     scoreTopics: async (topics) => sendMessage('scoreTopics', { topics }),
-    getPageTopics: () => extractTopicsFromText(document.body?.textContent ?? ''),
+    getPageTopics: () => [document.body?.textContent?.slice(0, 1500) ?? ''],
   });
   dimmer = new SectionDimmer({
     onFeedback: () => {},

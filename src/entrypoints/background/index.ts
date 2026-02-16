@@ -14,6 +14,7 @@ import {
   setTemporalPatterns,
 } from '../../infra/storage/state-store.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
+import { denseCosineSimilarity } from '../../infra/vector-store/vector-store.ts';
 import { shouldRefreshLicense } from '../../infra/subscription/license.ts';
 import { createLogger } from '../../infra/logging/logger.ts';
 import { openDatabase } from '../../infra/memory/db.ts';
@@ -183,18 +184,41 @@ export default defineBackground(() => {
     close: () => offscreenManager.destroy(),
   });
 
-  const detector = new TemporalPatternDetector();
+  const embedTexts = async (texts: string[]): Promise<number[][]> => {
+    return sendMessage('embedTexts', { texts });
+  };
+
+  const detector = new TemporalPatternDetector({ embedTexts });
   const preparer = new WorkspacePreparer({
     openTab: async (url) => {
       await chrome.tabs.create({ url, active: false });
     },
     getUrlsForTopics: async (topics) => {
       const trending = await getTrendingContent();
-      const normalizedTopics = new Set(topics);
-      return trending
-        .filter((item) => item.topics.some((topic) => normalizedTopics.has(topic)))
-        .slice(0, 3)
-        .map((item) => item.url);
+      if (topics.length === 0) return [];
+
+      const patternEmbeddings = await embedTexts(topics);
+      const matchingUrls: string[] = [];
+
+      for (const item of trending) {
+        if (item.topics.length === 0) continue;
+        const itemEmbeddings = await embedTexts(item.topics);
+        let matches = false;
+        for (const itemEmb of itemEmbeddings) {
+          for (const patternEmb of patternEmbeddings) {
+            if (denseCosineSimilarity(itemEmb, patternEmb) > 0.6) {
+              matches = true;
+              break;
+            }
+          }
+          if (matches) break;
+        }
+        if (matches) {
+          matchingUrls.push(item.url);
+          if (matchingUrls.length >= 3) break;
+        }
+      }
+      return matchingUrls;
     },
     applyBreathingLight: applyBreathingLightToTabs,
     isDomainMuted,
@@ -224,7 +248,7 @@ export default defineBackground(() => {
       topics: entry.topics,
       domain: entry.domain,
     }));
-    const patterns = detector.detect(events);
+    const patterns = await detector.detect(events);
 
     if (patterns.length > 0) {
       const now = Date.now();
@@ -238,8 +262,28 @@ export default defineBackground(() => {
     }
 
     for (const pattern of patterns) {
-      const firstDomain = history.find((entry) =>
-        entry.topics.some((topic) => pattern.topics.includes(topic)))?.domain;
+      let firstDomain: string | undefined;
+      if (pattern.topics.length > 0) {
+        const patternEmbeddings = await embedTexts(pattern.topics);
+        for (const entry of history) {
+          if (entry.topics.length === 0) continue;
+          const entryEmbeddings = await embedTexts(entry.topics);
+          let matches = false;
+          for (const eEmb of entryEmbeddings) {
+            for (const pEmb of patternEmbeddings) {
+              if (denseCosineSimilarity(eEmb, pEmb) > 0.6) {
+                matches = true;
+                break;
+              }
+            }
+            if (matches) break;
+          }
+          if (matches) {
+            firstDomain = entry.domain;
+            break;
+          }
+        }
+      }
       if (!firstDomain) {
         continue;
       }

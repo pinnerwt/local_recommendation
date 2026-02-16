@@ -25,9 +25,15 @@ describe('temporal routines background wiring', () => {
   }
 
   it('detects patterns and prepares workspace for qualifying routines', async () => {
-    const detector = new TemporalPatternDetector();
+    const detector = new TemporalPatternDetector({
+      embedTexts: async (texts) => texts.map((_, i) => {
+        const vec = new Array(384).fill(0);
+        vec[i % 384] = 1;
+        return vec;
+      }),
+    });
     const events = makeEvents(10, '10:00-12:00');
-    const patterns = detector.detect(events, { now });
+    const patterns = await detector.detect(events, { now });
 
     expect(patterns.length).toBeGreaterThan(0);
 
@@ -93,10 +99,16 @@ describe('temporal routines background wiring', () => {
     expect(openTab).not.toHaveBeenCalled();
   });
 
-  it('pattern detector returns empty for insufficient events', () => {
-    const detector = new TemporalPatternDetector();
+  it('pattern detector returns empty for insufficient events', async () => {
+    const detector = new TemporalPatternDetector({
+      embedTexts: async (texts) => texts.map((_, i) => {
+        const vec = new Array(384).fill(0);
+        vec[i % 384] = 1;
+        return vec;
+      }),
+    });
     const events = makeEvents(2, '10:00-12:00');
-    const patterns = detector.detect(events, { now });
+    const patterns = await detector.detect(events, { now });
 
     expect(patterns).toEqual([]);
   });

@@ -8,7 +8,8 @@ const sendMessageStub = mock(
   async (type: string, payload?: unknown): Promise<unknown> => {
     if (type === 'scoreTopics') {
       const topics = (payload as { topics: string[] })?.topics ?? [];
-      const matchCount = topics.filter((t) => FOCUS_KEYWORDS.has(t)).length;
+      const text = topics.join(' ').toLowerCase();
+      const matchCount = [...FOCUS_KEYWORDS].filter((k) => text.includes(k)).length;
       // Return raw score in [-1, 1].  High overlap with focus keywords → high score.
       return matchCount >= 2 ? 0.8 : -0.8;
     }

@@ -2,10 +2,33 @@ import '../../test-utils/setup.ts';
 import { describe, it, expect, beforeEach, mock } from 'bun:test';
 import { loadFeed, type FeedItem, type FeedLoaderDeps } from './feed-loader.ts';
 import { toCardViewModel } from './micro-insight-card.ts';
-import { assembleFeed, getPage } from './feed-assembly.ts';
+import { assembleFeed, getPage, type AssemblyDeps } from './feed-assembly.ts';
 import { FeedSignalReporter, type FeedSignalDeps } from './feed-signals.ts';
 
 const HOUR_MS = 60 * 60 * 1000;
+
+function makeEmbeddingVector(seed: number): number[] {
+  const vec = new Array(384).fill(0);
+  const startIdx = (seed * 7) % 384;
+  vec[startIdx] = 1;
+  vec[(startIdx + 1) % 384] = Math.sin(seed);
+  vec[(startIdx + 2) % 384] = Math.cos(seed);
+  const norm = Math.sqrt(vec.reduce((sum: number, v: number) => sum + v * v, 0));
+  for (let i = 0; i < 384; i++) vec[i] /= norm;
+  return vec;
+}
+
+function hashString(s: string): number {
+  let hash = 0;
+  for (let i = 0; i < s.length; i++) {
+    hash = ((hash << 5) - hash + s.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash);
+}
+
+const mockAssemblyDeps: AssemblyDeps = {
+  embedTexts: async (texts) => texts.map((t) => makeEmbeddingVector(hashString(t))),
+};
 
 function createItem(overrides: Partial<FeedItem> = {}): FeedItem {
   return {
@@ -125,7 +148,7 @@ describe('toCardViewModel', () => {
 });
 
 describe('assembleFeed', () => {
-  it('no source type exceeds 40% of total', () => {
+  it('no source type exceeds 40% of total', async () => {
     const items: FeedItem[] = [
       ...Array.from({ length: 6 }, (_, i) =>
         createItem({
@@ -157,7 +180,7 @@ describe('assembleFeed', () => {
       ),
     ];
 
-    const assembled = assembleFeed(items);
+    const assembled = await assembleFeed(items, mockAssemblyDeps);
     const maxAllowed = Math.floor(assembled.length * 0.4);
     const counts: Record<string, number> = {};
     for (const item of assembled) {
@@ -171,7 +194,7 @@ describe('assembleFeed', () => {
     expect(maxCount).toBeLessThanOrEqual(maxAllowed);
   });
 
-  it('first 10 items contain >=3 distinct domains', () => {
+  it('first 10 items contain >=3 distinct domains', async () => {
     const sourceTypes: FeedItem['sourceType'][] = ['blog', 'paper', 'forum', 'news'];
     const items = Array.from({ length: 15 }, (_, i) =>
       createItem({
@@ -181,7 +204,7 @@ describe('assembleFeed', () => {
       }),
     );
 
-    const assembled = assembleFeed(items);
+    const assembled = await assembleFeed(items, mockAssemblyDeps);
     const firstTenDomains = new Set(
       assembled.slice(0, 10).map((item: FeedItem) => item.domain),
     );
@@ -189,7 +212,7 @@ describe('assembleFeed', () => {
     expect(firstTenDomains.size).toBeGreaterThanOrEqual(3);
   });
 
-  it('~30% exploratory items (items with novel topics)', () => {
+  it('~30% exploratory items (items with novel topics)', async () => {
     const items: FeedItem[] = [
       ...Array.from({ length: 7 }, (_, i) =>
         createItem({
@@ -209,7 +232,7 @@ describe('assembleFeed', () => {
       ),
     ];
 
-    const assembled = assembleFeed(items, { exploratoryRatio: 0.3 });
+    const assembled = await assembleFeed(items, mockAssemblyDeps, { exploratoryRatio: 0.3 });
     const firstTen = assembled.slice(0, 10);
     const exploratoryCount = firstTen.filter((item: FeedItem) =>
       item.topics.some((topic: string) => topic.startsWith('novel-topic-')),
