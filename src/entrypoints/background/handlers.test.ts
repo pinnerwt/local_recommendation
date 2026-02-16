@@ -103,6 +103,7 @@ describe('background message handlers', () => {
       getTopicPreferences: mock(async () => ({ 'AI': 1.0, 'cooking': -0.5 })),
       scoreTopics: mock(async (topics: string[]) => topics.length * 0.5),
       bufferEngagementEvent: mock(async () => {}),
+      embedTexts: mock(async (texts: string[]) => texts.map(() => [0.1, 0.2, 0.3])),
       fetchPageViaTab: mock(async (url: string) => ({ content: 'page content for ' + url })),
     };
 

@@ -10,7 +10,7 @@ export interface ScoredCandidate extends Candidate {
 }
 
 export interface ScorerDeps {
-  getUserEmbedding: () => Promise<TopicVector>;
+  scoreTopics: (topics: string[]) => Promise<number>;
   checkpoint: (batchIndex: number, scored: ScoredCandidate[], version: number) => Promise<void>;
   getCheckpoint: () => Promise<{ batchIndex: number; scored: ScoredCandidate[]; version?: number } | undefined>;
 }
@@ -64,7 +64,6 @@ export class RecommendationScorer {
 
     const now = options.now ?? Date.now();
     const batchSize = clamp(options.batchSize ?? DEFAULT_BATCH_SIZE, MIN_BATCH_SIZE, MAX_BATCH_SIZE);
-    const userEmbedding = await this.deps.getUserEmbedding();
     const rawCheckpoint = await this.deps.getCheckpoint();
     const checkpoint = rawCheckpoint?.version === SCORER_VERSION ? rawCheckpoint : undefined;
 
@@ -80,7 +79,8 @@ export class RecommendationScorer {
 
       for (let i = 0; i < batch.length; i++) {
         const candidate = batch[i]!;
-        const relevanceScore = cosineSimilarity(userEmbedding, topicsToVector(candidate.topics));
+        const rawScore = await this.deps.scoreTopics(candidate.topics);
+        const relevanceScore = (rawScore + 1) / 2;
         const recencyScore = this.computeRecencyScore(candidate.lastVisit, now);
         const engagementPrediction = this.computeEngagementPrediction(candidate.engagementScore);
         const totalScore =

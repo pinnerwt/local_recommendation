@@ -414,7 +414,7 @@ async function setupSections(): Promise<void> {
 
 async function initialize(): Promise<void> {
   tracker = new AttentionScoreTracker({
-    getUserEmbedding,
+    scoreTopics: async (topics) => sendMessage('scoreTopics', { topics }),
     getPageTopics: () => extractTopicsFromText(document.body?.textContent ?? ''),
   });
   dimmer = new SectionDimmer({

@@ -21,23 +21,33 @@ describe('AttentionScoreTracker', () => {
 
   beforeEach(() => {
     deps = {
-      getUserEmbedding: mock(async () => ({ productivity: 1, ai: 1 })),
+      scoreTopics: mock(async () => 1.0),
       getPageTopics: mock(() => ['productivity', 'ai']),
     };
     tracker = new AttentionScoreTracker(deps);
   });
 
-  it('computes initial score from cosine similarity to user embedding (high overlap -> high score)', async () => {
+  it('maps vectorStore score 1.0 to attention score 100', async () => {
     const score = await tracker.computeInitialScore(['productivity', 'ai']);
 
     expect(score).toBe(100);
     expect(tracker.getScore()).toBe(100);
   });
 
-  it('returns low score for low topic overlap', async () => {
+  it('maps vectorStore score -1.0 to attention score 0', async () => {
+    deps.scoreTopics = mock(async () => -1.0);
+    tracker = new AttentionScoreTracker(deps);
     const score = await tracker.computeInitialScore(['sports']);
 
     expect(score).toBe(0);
+  });
+
+  it('cold start (score 0) maps to attention score 50', async () => {
+    deps.scoreTopics = mock(async () => 0);
+    tracker = new AttentionScoreTracker(deps);
+    const score = await tracker.computeInitialScore(['unknown']);
+
+    expect(score).toBe(50);
   });
 
   it('decreases score after 30s idle by one point every additional 10s', () => {

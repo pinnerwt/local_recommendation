@@ -153,19 +153,11 @@ async function initialize(): Promise<void> {
   }
 
   try {
-    let topicPreferences: Record<string, number> | undefined;
-    try {
-      topicPreferences = await sendMessage('getTopicPreferences') as Record<string, number>;
-    } catch (e) {
-      log.error('failed to fetch topic preferences, proceeding without', e);
-    }
-
     const context: PredictionContext = {
       currentUrl: window.location.href,
       currentTitle: document.title,
       outgoingLinks: extractPrimaryLinks(activePlan),
       pageTopics: await getPageTopics(),
-      topicPreferences,
     };
 
     const predictions = await predictor.predict(context);
@@ -227,11 +219,8 @@ const predictivePreloadModule: FeatureModule = {
     renderBubble(bubbleElement);
 
     predictor = new Predictor({
-      embedTexts: async (texts) => {
-        return sendMessage('embedTexts', { texts });
-      },
-      scoreTopics: async (topics) => {
-        return sendMessage('scoreTopics', { topics });
+      scoreText: async (text) => {
+        return sendMessage('scoreTopics', { topics: [text] });
       },
     });
 

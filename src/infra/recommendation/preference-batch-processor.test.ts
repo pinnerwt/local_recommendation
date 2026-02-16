@@ -5,22 +5,28 @@ import {
   type PreferenceBatchDeps,
 } from './preference-batch-processor';
 
+function fakeEmbedding(topic: string): number[] {
+  const hash = Array.from(topic).reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+  return Array.from({ length: 4 }, (_, i) => Math.sin(hash + i));
+}
+
 describe('PreferenceBatchProcessor', () => {
   function createMockDeps(): {
     deps: PreferenceBatchDeps;
-    adjustWeightCalls: Array<{ topic: string; delta: number }>;
+    insertCalls: Array<{ label: string; weight: number; embedding: number[] }>;
     persistedBuffer: EngagementEvent[];
     clearBufferCallCount: { count: number };
     cusumState: { gPlus: number; gMinus: number } | undefined;
   } {
-    const adjustWeightCalls: Array<{ topic: string; delta: number }> = [];
+    const insertCalls: Array<{ label: string; weight: number; embedding: number[] }> = [];
     const persistedBuffer: EngagementEvent[] = [];
     const clearBufferCallCount = { count: 0 };
     let cusumState: { gPlus: number; gMinus: number } | undefined = undefined;
 
     const deps: PreferenceBatchDeps = {
-      adjustWeight: mock(async (topic: string, delta: number) => {
-        adjustWeightCalls.push({ topic, delta });
+      embedTexts: mock(async (texts: string[]) => texts.map(fakeEmbedding)),
+      insertVectorEntry: mock(async (label: string, weight: number, embedding: number[]) => {
+        insertCalls.push({ label, weight, embedding });
       }),
       getBufferedEvents: mock(async () => [...persistedBuffer]),
       clearBuffer: mock(async () => {
@@ -37,7 +43,7 @@ describe('PreferenceBatchProcessor', () => {
       }),
     };
 
-    return { deps, adjustWeightCalls, persistedBuffer, clearBufferCallCount, cusumState };
+    return { deps, insertCalls, persistedBuffer, clearBufferCallCount, cusumState };
   }
 
   describe('buffer()', () => {
@@ -101,8 +107,8 @@ describe('PreferenceBatchProcessor', () => {
   });
 
   describe('process()', () => {
-    it('calls adjustWeight for each topic in each event', async () => {
-      const { deps, adjustWeightCalls } = createMockDeps();
+    it('embeds topics and calls insertVectorEntry for each topic', async () => {
+      const { deps, insertCalls } = createMockDeps();
       const processor = createPreferenceBatchProcessor(deps);
 
       const event: EngagementEvent = {
@@ -115,14 +121,17 @@ describe('PreferenceBatchProcessor', () => {
       await processor.buffer(event);
       await processor.process();
 
-      expect(adjustWeightCalls).toHaveLength(3);
-      expect(adjustWeightCalls).toContainEqual({ topic: 'tech', delta: 1.0 });
-      expect(adjustWeightCalls).toContainEqual({ topic: 'ai', delta: 1.0 });
-      expect(adjustWeightCalls).toContainEqual({ topic: 'ml', delta: 1.0 });
+      expect(deps.embedTexts).toHaveBeenCalledWith(['tech', 'ai', 'ml']);
+      expect(insertCalls).toHaveLength(3);
+      expect(insertCalls[0]!.label).toBe('tech');
+      expect(insertCalls[0]!.weight).toBe(1.0);
+      expect(insertCalls[0]!.embedding).toEqual(fakeEmbedding('tech'));
+      expect(insertCalls[1]!.label).toBe('ai');
+      expect(insertCalls[2]!.label).toBe('ml');
     });
 
     it('processes positive events with +1.0 delta', async () => {
-      const { deps, adjustWeightCalls } = createMockDeps();
+      const { deps, insertCalls } = createMockDeps();
       const processor = createPreferenceBatchProcessor(deps);
 
       const event: EngagementEvent = {
@@ -135,12 +144,12 @@ describe('PreferenceBatchProcessor', () => {
       await processor.buffer(event);
       await processor.process();
 
-      expect(adjustWeightCalls).toHaveLength(1);
-      expect(adjustWeightCalls[0]).toEqual({ topic: 'tech', delta: 1.0 });
+      expect(insertCalls).toHaveLength(1);
+      expect(insertCalls[0]).toMatchObject({ label: 'tech', weight: 1.0 });
     });
 
     it('processes negative events with -1.0 delta', async () => {
-      const { deps, adjustWeightCalls } = createMockDeps();
+      const { deps, insertCalls } = createMockDeps();
       const processor = createPreferenceBatchProcessor(deps);
 
       const event: EngagementEvent = {
@@ -153,12 +162,12 @@ describe('PreferenceBatchProcessor', () => {
       await processor.buffer(event);
       await processor.process();
 
-      expect(adjustWeightCalls).toHaveLength(1);
-      expect(adjustWeightCalls[0]).toEqual({ topic: 'sports', delta: -1.0 });
+      expect(insertCalls).toHaveLength(1);
+      expect(insertCalls[0]).toMatchObject({ label: 'sports', weight: -1.0 });
     });
 
     it('processes multiple events in batch', async () => {
-      const { deps, adjustWeightCalls } = createMockDeps();
+      const { deps, insertCalls } = createMockDeps();
       const processor = createPreferenceBatchProcessor(deps);
 
       const event1: EngagementEvent = {
@@ -179,10 +188,10 @@ describe('PreferenceBatchProcessor', () => {
       await processor.buffer(event2);
       await processor.process();
 
-      expect(adjustWeightCalls).toHaveLength(3);
-      expect(adjustWeightCalls).toContainEqual({ topic: 'tech', delta: 1.0 });
-      expect(adjustWeightCalls).toContainEqual({ topic: 'ai', delta: 1.0 });
-      expect(adjustWeightCalls).toContainEqual({ topic: 'sports', delta: -1.0 });
+      expect(insertCalls).toHaveLength(3);
+      expect(insertCalls).toContainEqual(expect.objectContaining({ label: 'tech', weight: 1.0 }));
+      expect(insertCalls).toContainEqual(expect.objectContaining({ label: 'ai', weight: 1.0 }));
+      expect(insertCalls).toContainEqual(expect.objectContaining({ label: 'sports', weight: -1.0 }));
     });
 
     it('clears buffer after successful processing', async () => {
@@ -206,17 +215,17 @@ describe('PreferenceBatchProcessor', () => {
     });
 
     it('does nothing when buffer is empty', async () => {
-      const { deps, adjustWeightCalls, clearBufferCallCount } = createMockDeps();
+      const { deps, insertCalls, clearBufferCallCount } = createMockDeps();
       const processor = createPreferenceBatchProcessor(deps);
 
       await processor.process();
 
-      expect(adjustWeightCalls).toHaveLength(0);
+      expect(insertCalls).toHaveLength(0);
       expect(clearBufferCallCount.count).toBe(0);
     });
 
     it('handles partial failure by keeping remaining events in buffer', async () => {
-      const { deps, adjustWeightCalls, persistedBuffer } = createMockDeps();
+      const { deps, insertCalls, persistedBuffer } = createMockDeps();
       const processor = createPreferenceBatchProcessor(deps);
 
       const event1: EngagementEvent = {
@@ -244,10 +253,10 @@ describe('PreferenceBatchProcessor', () => {
       await processor.buffer(event2);
       await processor.buffer(event3);
 
-      // Make adjustWeight fail on the second event
+      // Make insertVectorEntry fail on the second event's topic
       let callCount = 0;
-      deps.adjustWeight = mock(async (topic: string, delta: number) => {
-        adjustWeightCalls.push({ topic, delta });
+      deps.insertVectorEntry = mock(async (label: string, weight: number, embedding: number[]) => {
+        insertCalls.push({ label, weight, embedding });
         callCount++;
         if (callCount === 2) {
           throw new Error('Simulated failure');
@@ -257,7 +266,7 @@ describe('PreferenceBatchProcessor', () => {
       await expect(processor.process()).rejects.toThrow('Simulated failure');
 
       // First event should be processed, remaining events should stay in buffer
-      expect(adjustWeightCalls).toHaveLength(2);
+      expect(insertCalls).toHaveLength(2);
       expect(processor.getBufferedCount()).toBe(2);
       expect(persistedBuffer).toHaveLength(2);
       expect(persistedBuffer[0]).toEqual(event2);
@@ -323,7 +332,6 @@ describe('PreferenceBatchProcessor', () => {
     it('survives simulated worker restart by loading from storage', async () => {
       const { deps, persistedBuffer } = createMockDeps();
 
-      // First processor instance
       const processor1 = createPreferenceBatchProcessor(deps);
 
       const event: EngagementEvent = {
@@ -336,32 +344,27 @@ describe('PreferenceBatchProcessor', () => {
       await processor1.buffer(event);
       expect(persistedBuffer).toHaveLength(1);
 
-      // Simulate worker restart - create new processor instance
       const processor2 = createPreferenceBatchProcessor(deps);
 
-      // New processor should load from storage
-      expect(processor2.getBufferedCount()).toBe(0); // Initially empty
+      expect(processor2.getBufferedCount()).toBe(0);
 
-      // After initialization (simulated by calling process or explicit load)
-      // For this test, we'll verify that getBufferedEvents is called during process
-      const adjustWeightCalls: Array<{ topic: string; delta: number }> = [];
-      deps.adjustWeight = mock(async (topic: string, delta: number) => {
-        adjustWeightCalls.push({ topic, delta });
+      const insertCalls: Array<{ label: string; weight: number; embedding: number[] }> = [];
+      deps.insertVectorEntry = mock(async (label: string, weight: number, embedding: number[]) => {
+        insertCalls.push({ label, weight, embedding });
       });
 
       await processor2.process();
 
-      // Should have loaded and processed the persisted event
       expect(deps.getBufferedEvents).toHaveBeenCalled();
-      expect(adjustWeightCalls).toHaveLength(2);
-      expect(adjustWeightCalls).toContainEqual({ topic: 'tech', delta: 1.0 });
-      expect(adjustWeightCalls).toContainEqual({ topic: 'ai', delta: 1.0 });
+      expect(deps.embedTexts).toHaveBeenCalledWith(['tech', 'ai']);
+      expect(insertCalls).toHaveLength(2);
+      expect(insertCalls).toContainEqual(expect.objectContaining({ label: 'tech', weight: 1.0 }));
+      expect(insertCalls).toContainEqual(expect.objectContaining({ label: 'ai', weight: 1.0 }));
     });
 
     it('loads persisted events on first process call', async () => {
-      const { deps, persistedBuffer, adjustWeightCalls } = createMockDeps();
+      const { deps, insertCalls, persistedBuffer } = createMockDeps();
 
-      // Pre-populate storage (simulating previous session)
       const event: EngagementEvent = {
         type: 'positive',
         topics: ['tech'],
@@ -370,24 +373,21 @@ describe('PreferenceBatchProcessor', () => {
       };
       persistedBuffer.push(event);
 
-      // Create new processor
       const processor = createPreferenceBatchProcessor(deps);
 
-      // Initially shows 0 (not loaded yet)
       expect(processor.getBufferedCount()).toBe(0);
 
-      // Process should load from storage
       await processor.process();
 
       expect(deps.getBufferedEvents).toHaveBeenCalled();
-      expect(adjustWeightCalls).toHaveLength(1);
-      expect(adjustWeightCalls[0]).toEqual({ topic: 'tech', delta: 1.0 });
+      expect(insertCalls).toHaveLength(1);
+      expect(insertCalls[0]).toMatchObject({ label: 'tech', weight: 1.0 });
     });
   });
 
   describe('CUSUM integration', () => {
     it('normal mixed signals do NOT trigger CUSUM boost', async () => {
-      const { deps, adjustWeightCalls } = createMockDeps();
+      const { deps, insertCalls } = createMockDeps();
       const processor = createPreferenceBatchProcessor(deps);
 
       const events: EngagementEvent[] = [
@@ -404,16 +404,16 @@ describe('PreferenceBatchProcessor', () => {
 
       await processor.process();
 
-      expect(adjustWeightCalls).toHaveLength(5);
-      expect(adjustWeightCalls[0]).toEqual({ topic: 'tech', delta: 1.0 });
-      expect(adjustWeightCalls[1]).toEqual({ topic: 'sports', delta: -1.0 });
-      expect(adjustWeightCalls[2]).toEqual({ topic: 'ai', delta: 1.0 });
-      expect(adjustWeightCalls[3]).toEqual({ topic: 'news', delta: -1.0 });
-      expect(adjustWeightCalls[4]).toEqual({ topic: 'ml', delta: 1.0 });
+      expect(insertCalls).toHaveLength(5);
+      expect(insertCalls[0]).toMatchObject({ label: 'tech', weight: 1.0 });
+      expect(insertCalls[1]).toMatchObject({ label: 'sports', weight: -1.0 });
+      expect(insertCalls[2]).toMatchObject({ label: 'ai', weight: 1.0 });
+      expect(insertCalls[3]).toMatchObject({ label: 'news', weight: -1.0 });
+      expect(insertCalls[4]).toMatchObject({ label: 'ml', weight: 1.0 });
     });
 
     it('sustained positive bursts across batches triggers CUSUM boost', async () => {
-      const { deps, adjustWeightCalls } = createMockDeps();
+      const { deps, insertCalls } = createMockDeps();
       const processor = createPreferenceBatchProcessor(deps);
 
       for (let batch = 0; batch < 10; batch++) {
@@ -426,15 +426,15 @@ describe('PreferenceBatchProcessor', () => {
         await processor.process();
       }
 
-      expect(adjustWeightCalls).toHaveLength(10);
+      expect(insertCalls).toHaveLength(10);
 
       for (let i = 0; i < 8; i++) {
-        expect(adjustWeightCalls[i]!.delta).toBe(1.0);
+        expect(insertCalls[i]!.weight).toBe(1.0);
       }
 
-      expect(adjustWeightCalls[8]!.delta).toBe(2.0);
+      expect(insertCalls[8]!.weight).toBe(2.0);
 
-      expect(adjustWeightCalls[9]!.delta).toBe(1.0);
+      expect(insertCalls[9]!.weight).toBe(1.0);
     });
 
     it('CUSUM state persisted after batch processing', async () => {

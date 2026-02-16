@@ -8,7 +8,8 @@ export interface EngagementEvent {
 }
 
 export interface PreferenceBatchDeps {
-  adjustWeight: (topic: string, delta: number) => Promise<void>;
+  embedTexts: (texts: string[]) => Promise<number[][]>;
+  insertVectorEntry: (label: string, weight: number, embedding: number[]) => Promise<void>;
   getBufferedEvents: () => Promise<EngagementEvent[]>;
   clearBuffer: () => Promise<void>;
   persistBuffer: (events: EngagementEvent[]) => Promise<void>;
@@ -71,8 +72,9 @@ export function createPreferenceBatchProcessor(
         const baseDelta = event.type === 'positive' ? 1.0 : -1.0;
         const delta = boosted ? baseDelta * 2.0 : baseDelta;
 
-        for (const topic of event.topics) {
-          await deps.adjustWeight(topic, delta);
+        const embeddings = await deps.embedTexts(event.topics);
+        for (let i = 0; i < event.topics.length; i++) {
+          await deps.insertVectorEntry(event.topics[i]!, delta, embeddings[i]!);
         }
 
         processedCount++;

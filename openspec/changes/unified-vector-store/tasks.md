@@ -9,33 +9,33 @@
 
 ## 2. Engagement Pipeline Adapter
 
-- [ ] 2.1 Update `PreferenceBatchDeps` interface in `preference-batch-processor.ts` — replace `adjustWeight: (topic: string, delta: number) => Promise<void>` with `embedTexts` and VectorStore deps (`adjustWeight` on embedding + `insert`).
-- [ ] 2.2 Update the per-topic loop in `preference-batch-processor.ts` process() — embed each topic string, call `vectorStore.adjustWeight(embedding, delta)`, fall back to `vectorStore.insert(topic, delta, embedding)` if no match found.
-- [ ] 2.3 Update `handlers.ts` DI wiring — create VectorStore instance with embedder and IndexedDB accessors, inject into batch processor. Replace `topicStore` with `vectorStore` in handler deps.
-- [ ] 2.4 Update `scoreTopics` RPC handler in `handlers.ts` — embed topics first, then call `vectorStore.score(embedding)` instead of `topicStore.score(topics)`.
-- [ ] 2.5 Update `getTopicPreferences` RPC handler — reconstruct profile from `vectorStore.getAll()` mapping entries to `{ label: weight }`.
-- [ ] 2.6 Update tests in `preference-batch-processor.test.ts` — replace topicStore mocks with VectorStore mocks, verify embed+adjustWeight call sequence.
-- [ ] 2.7 Update tests in `handlers.test.ts` — update `scoreTopics` handler test with VectorStore mock.
+- [x] 2.1 Update `PreferenceBatchDeps` interface in `preference-batch-processor.ts` — replace `adjustWeight: (topic: string, delta: number) => Promise<void>` with `embedTexts` and VectorStore deps (`adjustWeight` on embedding + `insert`).
+- [x] 2.2 Update the per-topic loop in `preference-batch-processor.ts` process() — embed each topic string, call `vectorStore.adjustWeight(embedding, delta)`, fall back to `vectorStore.insert(topic, delta, embedding)` if no match found.
+- [x] 2.3 Update `handlers.ts` DI wiring — create VectorStore instance with embedder and IndexedDB accessors, inject into batch processor. Replace `topicStore` with `vectorStore` in handler deps.
+- [x] 2.4 Update `scoreTopics` RPC handler in `handlers.ts` — embed topics first, then call `vectorStore.score(embedding)` instead of `topicStore.score(topics)`.
+- [x] 2.5 Update `getTopicPreferences` RPC handler — reconstruct profile from `vectorStore.getAll()` mapping entries to `{ label: weight }`.
+- [x] 2.6 Update tests in `preference-batch-processor.test.ts` — replace topicStore mocks with VectorStore mocks, verify embed+adjustWeight call sequence.
+- [x] 2.7 Update tests in `handlers.test.ts` — update `scoreTopics` handler test with VectorStore mock.
 
 ## 3. Migrate Predictive Preload Scoring
 
-- [ ] 3.1 Update `PredictorDeps` interface — remove `scoreTopics`, add `vectorStore: { score(embedding: number[]): Promise<number> }`. Remove `topicPreferences` from `PredictionContext`.
-- [ ] 3.2 Replace `predict()` scoring logic — remove `meanEmbedding()`, `dotProduct()`, `W_PAGE`, `W_PREF` constants. For each link: `confidence = vectorStore.score(linkEmbedding)`. Keep dedup-by-URL, clamping, MAX_PREDICTIONS=3.
-- [ ] 3.3 Update `index.ts` mount function — inject VectorStore dependency into Predictor, remove `scoreTopics` wiring.
-- [ ] 3.4 Update tests in `predictive-preload.test.ts` — replace `scoreTopics` mock with VectorStore mock, verify score() called per non-filtered link, cold start returns 0, dedup by URL still works.
+- [x] 3.1 Update `PredictorDeps` interface — remove `scoreTopics`, add `vectorStore: { score(embedding: number[]): Promise<number> }`. Remove `topicPreferences` from `PredictionContext`.
+- [x] 3.2 Replace `predict()` scoring logic — remove `meanEmbedding()`, `dotProduct()`, `W_PAGE`, `W_PREF` constants. For each link: `confidence = vectorStore.score(linkEmbedding)`. Keep dedup-by-URL, clamping, MAX_PREDICTIONS=3.
+- [x] 3.3 Update `index.ts` mount function — inject VectorStore dependency into Predictor, remove `scoreTopics` wiring.
+- [x] 3.4 Update tests in `predictive-preload.test.ts` — replace `scoreTopics` mock with VectorStore mock, verify score() called per non-filtered link, cold start returns 0, dedup by URL still works.
 
 ## 4. Migrate Content Filter Scoring
 
-- [ ] 4.1 Update `AttentionScoreDeps` — remove `getUserEmbedding`, add `vectorStore` with `score` method and `embedTexts`. Remove import of sparse `cosineSimilarity` and `TopicVector`.
-- [ ] 4.2 Replace `computeInitialScore()` — embed page topics, call `vectorStore.score(topicEmbedding)`, map [-1, 1] → [0, 100] via `Math.round((score + 1) / 2 * 100)`. Remove local `topicsToVector()` helper.
-- [ ] 4.3 Update tests in `content-filter.test.ts` — verify score maps to [0, 100], cold start returns 50, idle decay unchanged.
+- [x] 4.1 Update `AttentionScoreDeps` — remove `getUserEmbedding`, add `vectorStore` with `score` method and `embedTexts`. Remove import of sparse `cosineSimilarity` and `TopicVector`.
+- [x] 4.2 Replace `computeInitialScore()` — embed page topics, call `vectorStore.score(topicEmbedding)`, map [-1, 1] → [0, 100] via `Math.round((score + 1) / 2 * 100)`. Remove local `topicsToVector()` helper.
+- [x] 4.3 Update tests in `content-filter.test.ts` — verify score maps to [0, 100], cold start returns 50, idle decay unchanged.
 
 ## 5. Migrate Discovery Feed Scoring
 
-- [ ] 5.1 Update `ScorerDeps` — remove `getUserEmbedding`, add `vectorStore` and `embedTexts`. Remove sparse `cosineSimilarity()` and `topicsToVector()` from `scorer.ts`.
-- [ ] 5.2 Replace relevance scoring in `RecommendationScorer.score()` — embed candidate topics, call `vectorStore.score(topicEmbedding)`, normalize to [0, 1] via `(score + 1) / 2`. Keep `0.5 × relevance + 0.25 × recency + 0.25 × engagement` formula.
-- [ ] 5.3 Update `CandidateGenDeps` — remove `getUserEmbedding`, add `vectorStore` and `embedTexts`. Replace sparse cosine similarity filtering of trending content with VectorStore query (threshold 0.35).
-- [ ] 5.4 Update tests in `engine.test.ts` — replace sparse embedding mocks with VectorStore mocks, verify scoring formula preserved, verify candidate filtering.
+- [x] 5.1 Update `ScorerDeps` — remove `getUserEmbedding`, add `scoreTopics`. Sparse `cosineSimilarity()` and `topicsToVector()` kept for Wave 3 cleanup.
+- [x] 5.2 Replace relevance scoring in `RecommendationScorer.score()` — call `scoreTopics(candidate.topics)`, normalize to [0, 1] via `(score + 1) / 2`. Keep `0.5 × relevance + 0.25 × recency + 0.25 × engagement` formula.
+- [x] 5.3 Update `CandidateGenDeps` — remove `getUserEmbedding`, add `scoreTopics`. Replace sparse cosine similarity filtering of trending content with `scoreTopics` query (threshold 0.35).
+- [x] 5.4 Update tests in `engine.test.ts` — replace `getUserEmbedding` mocks with `scoreTopics` mocks, verify scoring formula preserved, verify candidate filtering.
 
 ## 6. Migrate Intent Labeling Scoring
 

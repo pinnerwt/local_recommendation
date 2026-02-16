@@ -1,6 +1,5 @@
 import '../../test-utils/setup.ts';
 import { describe, it, expect, beforeEach, mock } from 'bun:test';
-import type { TopicVector } from './user-embedding.ts';
 import {
   CandidateGenerator,
   type Candidate,
@@ -12,6 +11,17 @@ import {
   type ScoredCandidate,
   type ScorerDeps,
 } from './scorer.ts';
+
+function mockScoreTopics(rawScore: number) {
+  return mock(async (_topics: string[]) => rawScore);
+}
+
+function mockScoreTopicsSelective(matchTopics: string[], matchScore = 0.8, defaultScore = -0.8) {
+  return mock(async (topics: string[]) => {
+    const hasMatch = topics.some((t) => matchTopics.includes(t));
+    return hasMatch ? matchScore : defaultScore;
+  });
+}
 import {
   RecommendationFilter,
   type FilterDeps,
@@ -28,7 +38,7 @@ describe('CandidateGenerator', () => {
   beforeEach(() => {
     deps = {
       getRecentHistory: mock(async () => []),
-      getUserEmbedding: mock(async () => undefined as TopicVector | undefined),
+      scoreTopics: mockScoreTopics(0),
       getTrendingContent: mock(async () => []),
     };
     generator = new CandidateGenerator(deps);
@@ -114,7 +124,7 @@ describe('CandidateGenerator', () => {
         lastVisit: Date.now(),
       },
     ]);
-    deps.getUserEmbedding = mock(async () => ({ typescript: 1, bun: 0.9 }));
+    deps.scoreTopics = mockScoreTopicsSelective(['typescript', 'bun']);
     deps.getTrendingContent = mock(async () => [
       {
         url: 'https://external.dev/good-fit',
@@ -146,6 +156,7 @@ describe('CandidateGenerator', () => {
 
   it('pads with trending candidates when pool is below 100', async () => {
     deps.getRecentHistory = mock(async () => []);
+    deps.scoreTopics = mockScoreTopics(-0.5);
     deps.getTrendingContent = mock(async () =>
       Array.from({ length: 130 }, (_, i) => ({
         url: `https://trend.dev/${i}`,
@@ -174,7 +185,7 @@ describe('CandidateGenerator', () => {
         lastVisit: Date.now(),
       })),
     );
-    deps.getUserEmbedding = mock(async () => ({ ts: 1 }));
+    deps.scoreTopics = mockScoreTopics(0.8);
     deps.getTrendingContent = mock(async () =>
       Array.from({ length: 700 }, (_, i) => ({
         url: `https://trend.dev/${i}`,
@@ -191,6 +202,7 @@ describe('CandidateGenerator', () => {
 
   it('ensures pool is at least 100 when enough trending exists', async () => {
     deps.getRecentHistory = mock(async () => []);
+    deps.scoreTopics = mockScoreTopics(-0.5);
     deps.getTrendingContent = mock(async () =>
       Array.from({ length: 100 }, (_, i) => ({
         url: `https://trend.dev/${i}`,
@@ -212,7 +224,7 @@ describe('RecommendationScorer', () => {
 
   beforeEach(() => {
     deps = {
-      getUserEmbedding: mock(async () => ({ typescript: 1 })),
+      scoreTopics: mockScoreTopics(0.8),
       checkpoint: mock(async () => {}),
       getCheckpoint: mock(async () => undefined),
     };
@@ -387,7 +399,7 @@ describe('RecommendationScorer', () => {
   });
 
   it('calculates weighted total score correctly', async () => {
-    deps.getUserEmbedding = mock(async () => ({ topic: 1 }));
+    deps.scoreTopics = mockScoreTopics(1.0);
     scorer = new RecommendationScorer(deps);
 
     const now = Date.now();

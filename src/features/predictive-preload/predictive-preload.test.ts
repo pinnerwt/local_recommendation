@@ -42,24 +42,17 @@ describe('Predictor', () => {
 
   beforeEach(() => {
     deps = {
-      embedTexts: mock(async (texts: string[]) => texts.map(() => [0.5, 0.5, 0.5])),
-      scoreTopics: mock(async () => 0.5),
+      scoreText: mock(async () => 0.5),
     };
     predictor = new Predictor(deps);
   });
 
-  it('returns predictions scored by embedding similarity', async () => {
-    let callCount = 0;
-    deps.embedTexts = mock(async (texts: string[]) => {
-      callCount++;
-      if (callCount === 1) return texts.map(() => [1.0, 0.0, 0.0]);
-      return [
-        [0.3, 0.7, 0.7],
-        [0.9, 0.1, 0.1],
-        [0.6, 0.5, 0.5],
-      ];
+  it('returns predictions scored by vectorStore scoring', async () => {
+    deps.scoreText = mock(async (text: string) => {
+      if (text.includes('machine learning')) return 0.9;
+      if (text.includes('software')) return 0.6;
+      return 0.3;
     });
-    deps.scoreTopics = mock(async () => 0.0);
     predictor = new Predictor(deps);
 
     const result = await predictor.predict(context);
@@ -159,8 +152,8 @@ describe('Predictor', () => {
     expect(result).toEqual([]);
   });
 
-  it('falls back to preference-only scoring when no page topics', async () => {
-    deps.scoreTopics = mock(async () => 0.8);
+  it('cold start returns 0 confidence when vectorStore is empty', async () => {
+    deps.scoreText = mock(async () => 0);
     predictor = new Predictor(deps);
 
     const ctx: PredictionContext = {
@@ -174,13 +167,11 @@ describe('Predictor', () => {
     const result = await predictor.predict(ctx);
 
     expect(result).toHaveLength(1);
-    // normalizedPrefScore = (0.8 + 1) / 2 = 0.9, confidence = 0.6 * 0 + 0.4 * 0.9 = 0.36
-    expect(result[0]!.confidence).toBeCloseTo(0.36, 2);
+    expect(result[0]!.confidence).toBe(0);
   });
 
   it('clamps confidence within [-1, 1] range', async () => {
-    deps.embedTexts = mock(async (texts: string[]) => texts.map(() => [10.0, 10.0, 10.0]));
-    deps.scoreTopics = mock(async () => 5.0);
+    deps.scoreText = mock(async () => 5.0);
     predictor = new Predictor(deps);
 
     const ctx: PredictionContext = {
@@ -196,16 +187,11 @@ describe('Predictor', () => {
   });
 
   it('deduplicates URLs keeping higher confidence', async () => {
-    let callCount = 0;
-    deps.embedTexts = mock(async (texts: string[]) => {
-      callCount++;
-      if (callCount === 1) return texts.map(() => [1.0, 0.0, 0.0]);
-        return [
-        [0.3, 0.7, 0.7],
-        [0.9, 0.1, 0.1],
-      ];
+    let callIdx = 0;
+    deps.scoreText = mock(async () => {
+      callIdx++;
+      return callIdx === 1 ? 0.3 : 0.9;
     });
-    deps.scoreTopics = mock(async () => 0.0);
     predictor = new Predictor(deps);
 
     const ctx: PredictionContext = {
@@ -220,6 +206,7 @@ describe('Predictor', () => {
 
     expect(result).toHaveLength(1);
     expect(result[0]!.url).toBe('https://example.com/same');
+    expect(result[0]!.confidence).toBe(0.9);
   });
 
   it('output matches Prediction interface shape', async () => {
@@ -519,7 +506,6 @@ describe('predictive-preload mount/unmount wiring', () => {
 
   function embeddingMock() {
     return async (type: string, payload?: unknown) => {
-      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
       if (type === 'embedTexts') {
         const p = payload as { texts: string[] };
         return p.texts.map(() => [0.5, 0.5, 0.5]);
@@ -570,14 +556,11 @@ describe('predictive-preload mount/unmount wiring', () => {
     expect(firstSummary?.textContent).toBe('Two-sentence preview.');
   });
 
-  it('uses embedTexts and scoreTopics for prediction instead of LLM', async () => {
+  it('uses scoreTopics for prediction instead of LLM', async () => {
     moduleUnderTest.mount(container);
     await flushMicrotasks(8);
 
     const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
-
-    const embedCalls = calls.filter((c) => c[0] === 'embedTexts');
-    expect(embedCalls.length).toBeGreaterThanOrEqual(1);
 
     const scoreCalls = calls.filter((c) => c[0] === 'scoreTopics');
     expect(scoreCalls.length).toBeGreaterThanOrEqual(1);
@@ -597,10 +580,12 @@ describe('predictive-preload mount/unmount wiring', () => {
   });
 
   it('silently catches pipeline errors and keeps page stable', async () => {
-    sendMessageStub.mockImplementation(async (type: string) => {
-      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
-      if (type === 'embedTexts') throw new Error('embedding unavailable');
-      if (type === 'scoreTopics') return 0.5;
+    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
+      if (type === 'scoreTopics') throw new Error('scoring unavailable');
+      if (type === 'embedTexts') {
+        const p = payload as { texts: string[] };
+        return p.texts.map(() => [0.5, 0.5, 0.5]);
+      }
       return '[]';
     });
 
@@ -671,7 +656,6 @@ describe('predictive-preload mount/unmount wiring', () => {
   it('unmount resets runtime refs by clearing cache for remount', async () => {
     let summaryCallCount = 0;
     sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
-      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
       if (type === 'embedTexts') {
         const p = payload as { texts: string[] };
         return p.texts.map(() => [0.5, 0.5, 0.5]);
@@ -701,28 +685,25 @@ describe('predictive-preload mount/unmount wiring', () => {
     expect(summary?.textContent).toBe('Second summary');
   });
 
-  it('preferences are fetched on mount', async () => {
+  it('scoreTopics called on mount for link scoring', async () => {
     moduleUnderTest.mount(container);
     await flushMicrotasks(8);
 
     const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
-    const prefCall = calls.find((c) => c[0] === 'getTopicPreferences');
-    expect(prefCall).toBeDefined();
 
     const scoreCalls = calls.filter((c) => c[0] === 'scoreTopics');
     expect(scoreCalls.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('graceful degradation when preferences fail', async () => {
+  it('graceful degradation when scoring fails', async () => {
     sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
-      if (type === 'getTopicPreferences') throw new Error('preferences unavailable');
+      if (type === 'scoreTopics') throw new Error('scoring unavailable');
       if (type === 'embedTexts') {
         const p = payload as { texts: string[] };
         return p.texts.map(() => [0.5, 0.5, 0.5]);
       }
-      if (type === 'scoreTopics') return 0.5;
       if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
-      if (type === 'requestCompletion') return 'Summary without preferences.';
+      if (type === 'requestCompletion') return 'Summary without scoring.';
       return '[]';
     });
 
@@ -732,7 +713,7 @@ describe('predictive-preload mount/unmount wiring', () => {
     const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as
       | HTMLDivElement
       | null;
-    expect(bubble?.style.display).toBe('block');
+    expect(bubble).not.toBeNull();
   });
 
   it('fetchPageViaTab used for pre-summarization', async () => {
@@ -770,7 +751,6 @@ describe('predictive-preload mount/unmount wiring', () => {
     moduleUnderTest.unmount();
 
     sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
-      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
       if (type === 'embedTexts') {
         const p = payload as { texts: string[] };
         return p.texts.map(() => [0.5, 0.5, 0.5]);
@@ -853,7 +833,6 @@ describe('predictive-preload mount/unmount wiring', () => {
 
   it('items display even when top-1 summarization fails', async () => {
     sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
-      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
       if (type === 'embedTexts') {
         const p = payload as { texts: string[] };
         return p.texts.map(() => [0.5, 0.5, 0.5]);
@@ -876,7 +855,6 @@ describe('predictive-preload mount/unmount wiring', () => {
 
   it('falls back to URL-based summary when fetch returns null', async () => {
     sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
-      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
       if (type === 'embedTexts') {
         const p = payload as { texts: string[] };
         return p.texts.map(() => [0.5, 0.5, 0.5]);

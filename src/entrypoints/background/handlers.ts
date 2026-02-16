@@ -51,10 +51,11 @@ import {
   getLlmHistory,
   getPerformanceMetrics,
   appendLlmHistoryEntry,
-  getAllTopicPreferences,
-  putTopicPreference,
-  deleteTopicPreference,
-} from '../../infra/storage/state-store.ts';
+   getAllVectorEntries,
+   putVectorEntry,
+   deleteVectorEntry,
+   clearVectorEntries,
+ } from '../../infra/storage/state-store.ts';
 import { debugLogs, syncMetadata } from '../../infra/storage/settings.ts';
 import {
   exportAllDataAsJson,
@@ -88,7 +89,7 @@ import { RecommendationScorer } from '../../infra/recommendation/scorer.ts';
 import { RecommendationFilter } from '../../infra/recommendation/filter.ts';
 import { ExtractionPlanGenerator } from '../../infra/extraction/plan-generator.ts';
 import { createLocalEmbedder } from '../../infra/embedding/local-embedder.ts';
-import { createTopicPreferenceStore } from '../../infra/recommendation/topic-preference-store.ts';
+import { createVectorStore } from '../../infra/vector-store/vector-store.ts';
 import { createPreferenceBatchProcessor, type EngagementEvent } from '../../infra/recommendation/preference-batch-processor.ts';
 
 type Period = 'today' | 'week' | 'month' | 'all';
@@ -223,25 +224,18 @@ async function refreshLicenseFromBackend(
   }
 }
 
-async function runRecommendations(context: BrowsingContext): Promise<RecommendedPage[]> {
+async function runRecommendations(
+  context: BrowsingContext,
+  scoreTopicsFn: (topics: string[]) => Promise<number>,
+): Promise<RecommendedPage[]> {
   const candidateGen = new CandidateGenerator({
     getRecentHistory: () => queryRecentHistory(7),
-    getUserEmbedding,
+    scoreTopics: scoreTopicsFn,
     getTrendingContent,
   });
 
   const scorer = new RecommendationScorer({
-    getUserEmbedding: async () => {
-      const embedding = await getUserEmbedding();
-      if (embedding) {
-        return embedding;
-      }
-      const fallback: Record<string, number> = {};
-      for (const topic of context.topics) {
-        fallback[topic] = 1;
-      }
-      return fallback;
-    },
+    scoreTopics: scoreTopicsFn,
     checkpoint: async (batchIndex, scored, version) => {
       await setScorerCheckpoint({ batchIndex, scored, version });
     },
@@ -312,15 +306,29 @@ export function createBackgroundHandlerDeps(): BackgroundHandlerDepsResult {
     },
   });
 
-  const topicStore = createTopicPreferenceStore({
-    embed: (texts) => embedder.embed(texts),
-    loadAll: getAllTopicPreferences,
-    save: putTopicPreference,
-    remove: deleteTopicPreference,
+  const vectorStore = createVectorStore({
+    loadAll: async () => {
+      const records = await getAllVectorEntries();
+      return records.map((r) => ({
+        id: r.id,
+        embedding: r.embedding,
+        metadata: r.metadata,
+      }));
+    },
+    save: async (entry) => {
+      await putVectorEntry({
+        id: entry.id,
+        embedding: entry.embedding,
+        metadata: entry.metadata,
+      });
+    },
+    remove: deleteVectorEntry,
+    clearAll: clearVectorEntries,
   });
 
   const batchProcessor = createPreferenceBatchProcessor({
-    adjustWeight: (topic, delta) => topicStore.adjustWeight(topic, delta),
+    embedTexts: (texts) => embedder.embed(texts),
+    insertVectorEntry: (label, weight, embedding) => vectorStore.insert(label, weight, embedding),
     getBufferedEvents: async () => {
       const result = await chrome.storage.local.get(ENGAGEMENT_BUFFER_KEY);
       return (result[ENGAGEMENT_BUFFER_KEY] as EngagementEvent[] | undefined) ?? [];
@@ -369,7 +377,15 @@ export function createBackgroundHandlerDeps(): BackgroundHandlerDepsResult {
     saveTokenUsage: appendTokenUsageRecord,
     getTokenUsageRecords,
     reportSignal: appendUserSignal,
-    getRecommendations: runRecommendations,
+    getRecommendations: (context) => runRecommendations(context, async (topics) => {
+      if (topics.length === 0) return 0;
+      const embeddings = await embedder.embed(topics);
+      let total = 0;
+      for (const embedding of embeddings) {
+        total += await vectorStore.score(embedding);
+      }
+      return total;
+    }),
     getExtractionPlanByDomain: getCachedExtractionPlan,
     generateExtractionPlan: async (domain, html) => {
       const config = await getLlmConfig();
@@ -389,8 +405,23 @@ export function createBackgroundHandlerDeps(): BackgroundHandlerDepsResult {
       return generator.generate(domain, html);
     },
     cacheExtractionPlan: setCachedExtractionPlan,
-    getTopicPreferences: () => topicStore.getPreferenceProfile(),
-    scoreTopics: (topics) => topicStore.score(topics),
+    getTopicPreferences: async () => {
+      const entries = await vectorStore.getAll();
+      const profile: Record<string, number> = {};
+      for (const entry of entries) {
+        profile[entry.metadata.label] = entry.metadata.weight;
+      }
+      return profile;
+    },
+    scoreTopics: async (topics) => {
+      if (topics.length === 0) return 0;
+      const embeddings = await embedder.embed(topics);
+      let total = 0;
+      for (const embedding of embeddings) {
+        total += await vectorStore.score(embedding);
+      }
+      return total;
+    },
     bufferEngagementEvent: (event) => batchProcessor.buffer(event),
     embedTexts: (texts) => embedder.embed(texts),
     fetchPageViaTab: async (url) => {

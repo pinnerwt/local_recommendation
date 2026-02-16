@@ -1,5 +1,3 @@
-import type { TopicVector } from './user-embedding.ts';
-import { cosineSimilarity } from './scorer.ts';
 
 export interface HistoryEntry {
   url: string;
@@ -31,7 +29,7 @@ export interface Candidate {
 
 export interface CandidateGenDeps {
   getRecentHistory: () => Promise<HistoryEntry[]>;
-  getUserEmbedding: () => Promise<TopicVector | undefined>;
+  scoreTopics: (topics: string[]) => Promise<number>;
   getTrendingContent: () => Promise<TrendingItem[]>;
 }
 
@@ -47,13 +45,7 @@ const DEFAULT_SIMILARITY_THRESHOLD = 0.35;
 const MIN_POSITIVE_DWELL_MS = 30_000;
 const MIN_POSITIVE_SCROLL_DEPTH = 50;
 
-function topicsToVector(topics: string[]): TopicVector {
-  const vector: TopicVector = {};
-  for (const topic of topics) {
-    vector[topic] = (vector[topic] ?? 0) + 1;
-  }
-  return vector;
-}
+
 
 export class CandidateGenerator {
   private readonly minPoolSize: number;
@@ -70,13 +62,12 @@ export class CandidateGenerator {
   }
 
   async generate(): Promise<Candidate[]> {
-    const [history, userEmbedding, trending] = await Promise.all([
+    const [history, trending] = await Promise.all([
       this.deps.getRecentHistory(),
-      this.deps.getUserEmbedding(),
       this.deps.getTrendingContent(),
     ]);
 
-    const historyUrls = new Set(history.map((entry) => entry.url));
+    const historyUrls = new Set(history.map((entry: HistoryEntry) => entry.url));
     const pool: Candidate[] = [];
     const seenUrls = new Set<string>();
 
@@ -96,23 +87,22 @@ export class CandidateGenerator {
       seenUrls.add(candidate.url);
     }
 
-    if (userEmbedding) {
-      for (const item of trending) {
-        if (historyUrls.has(item.url) || seenUrls.has(item.url)) continue;
+    for (const item of trending) {
+      if (historyUrls.has(item.url) || seenUrls.has(item.url)) continue;
 
-        const similarity = cosineSimilarity(userEmbedding, topicsToVector(item.topics));
-        if (similarity < this.similarityThreshold) continue;
+      const rawScore = await this.deps.scoreTopics(item.topics);
+      const normalizedScore = (rawScore + 1) / 2;
+      if (normalizedScore < this.similarityThreshold) continue;
 
-        const candidate: Candidate = {
-          url: item.url,
-          title: item.title,
-          domain: item.domain,
-          topics: [...item.topics],
-          source: 'out-of-network',
-        };
-        pool.push(candidate);
-        seenUrls.add(candidate.url);
-      }
+      const candidate: Candidate = {
+        url: item.url,
+        title: item.title,
+        domain: item.domain,
+        topics: [...item.topics],
+        source: 'out-of-network',
+      };
+      pool.push(candidate);
+      seenUrls.add(candidate.url);
     }
 
     if (pool.length < this.minPoolSize) {

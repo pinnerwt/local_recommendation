@@ -1,8 +1,5 @@
-import { cosineSimilarity } from '../../infra/recommendation/scorer.ts';
-import type { TopicVector } from '../../infra/recommendation/user-embedding.ts';
-
 export interface AttentionScoreDeps {
-  getUserEmbedding: () => Promise<Record<string, number>>;
+  scoreTopics: (topics: string[]) => Promise<number>;
   getPageTopics: () => string[];
 }
 
@@ -19,23 +16,15 @@ function clampScore(score: number): number {
   return Math.max(0, Math.min(100, Math.round(score)));
 }
 
-function topicsToVector(topics: string[]): TopicVector {
-  const vector: TopicVector = {};
-  for (const topic of topics) {
-    vector[topic] = (vector[topic] ?? 0) + 1;
-  }
-  return vector;
-}
-
 export class AttentionScoreTracker implements AttentionTracker {
   private score = 0;
 
   constructor(private readonly deps: AttentionScoreDeps) {}
 
   async computeInitialScore(pageTopics: string[]): Promise<number> {
-    const userEmbedding = await this.deps.getUserEmbedding();
-    const topicVector = topicsToVector(pageTopics.length > 0 ? pageTopics : this.deps.getPageTopics());
-    const baseScore = cosineSimilarity(userEmbedding, topicVector) * 100;
+    const topics = pageTopics.length > 0 ? pageTopics : this.deps.getPageTopics();
+    const raw = await this.deps.scoreTopics(topics);
+    const baseScore = Math.round((raw + 1) / 2 * 100);
     this.score = clampScore(baseScore);
     return this.score;
   }
