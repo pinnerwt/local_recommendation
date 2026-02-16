@@ -52,6 +52,9 @@ import {
   getLlmHistory,
   getPerformanceMetrics,
   appendLlmHistoryEntry,
+  getAllTopicPreferences,
+  putTopicPreference,
+  deleteTopicPreference,
 } from '../../infra/storage/state-store.ts';
 import { debugLogs, syncMetadata } from '../../infra/storage/settings.ts';
 import {
@@ -85,6 +88,9 @@ import { CandidateGenerator } from '../../infra/recommendation/candidate-gen.ts'
 import { RecommendationScorer } from '../../infra/recommendation/scorer.ts';
 import { RecommendationFilter } from '../../infra/recommendation/filter.ts';
 import { ExtractionPlanGenerator } from '../../infra/extraction/plan-generator.ts';
+import { createLocalEmbedder } from '../../infra/embedding/local-embedder.ts';
+import { createTopicPreferenceStore } from '../../infra/recommendation/topic-preference-store.ts';
+import { createPreferenceBatchProcessor, type EngagementEvent } from '../../infra/recommendation/preference-batch-processor.ts';
 
 type Period = 'today' | 'week' | 'month' | 'all';
 
@@ -331,8 +337,47 @@ export interface BackgroundHandlerDeps {
   fetchPageViaTab: (url: string) => Promise<{ content: string } | null>;
 }
 
-export function createBackgroundHandlerDeps(): BackgroundHandlerDeps {
+const ENGAGEMENT_BUFFER_KEY = 'engagement_event_buffer';
+const FETCH_TAB_TIMEOUT_MS = 10_000;
+
+export interface BackgroundHandlerDepsResult {
+  deps: BackgroundHandlerDeps;
+  processEngagementBatch: () => Promise<void>;
+}
+
+export function createBackgroundHandlerDeps(): BackgroundHandlerDepsResult {
+  const embedder = createLocalEmbedder({
+    loadModel: async () => {
+      const { pipeline } = await import('@xenova/transformers');
+      const model = await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2');
+      return (texts: string[], options?: { pooling: string; normalize: boolean }) =>
+        model(texts, options ?? { pooling: 'mean', normalize: true });
+    },
+  });
+
+  const topicStore = createTopicPreferenceStore({
+    embed: (texts) => embedder.embed(texts),
+    loadAll: getAllTopicPreferences,
+    save: putTopicPreference,
+    remove: deleteTopicPreference,
+  });
+
+  const batchProcessor = createPreferenceBatchProcessor({
+    adjustWeight: (topic, delta) => topicStore.adjustWeight(topic, delta),
+    getBufferedEvents: async () => {
+      const result = await chrome.storage.local.get(ENGAGEMENT_BUFFER_KEY);
+      return (result[ENGAGEMENT_BUFFER_KEY] as EngagementEvent[] | undefined) ?? [];
+    },
+    clearBuffer: async () => {
+      await chrome.storage.local.remove(ENGAGEMENT_BUFFER_KEY);
+    },
+    persistBuffer: async (events) => {
+      await chrome.storage.local.set({ [ENGAGEMENT_BUFFER_KEY]: events });
+    },
+  });
+
   return {
+    deps: {
     onMessage: rpcOnMessage,
     getLlmConfig,
     requestCompletion: async (request) => {
@@ -380,9 +425,9 @@ export function createBackgroundHandlerDeps(): BackgroundHandlerDeps {
       return generator.generate(domain, html);
     },
     cacheExtractionPlan: setCachedExtractionPlan,
-    getTopicPreferences: async () => ({}),
-    scoreTopics: async () => 0,
-    bufferEngagementEvent: async () => {},
+    getTopicPreferences: () => topicStore.getPreferenceProfile(),
+    scoreTopics: (topics) => topicStore.score(topics),
+    bufferEngagementEvent: (event) => batchProcessor.buffer(event),
     fetchPageViaTab: async (url) => {
       const trimmed = url?.trim();
       if (!trimmed || (!trimmed.startsWith('http://') && !trimmed.startsWith('https://'))) {
@@ -393,7 +438,7 @@ export function createBackgroundHandlerDeps(): BackgroundHandlerDeps {
         const tab = await chrome.tabs.create({ url: trimmed, active: false });
         tabId = tab.id;
         if (!tabId) return null;
-        await new Promise(resolve => setTimeout(resolve, 3000));
+        await new Promise(resolve => setTimeout(resolve, FETCH_TAB_TIMEOUT_MS));
         const results = await chrome.scripting.executeScript({
           target: { tabId },
           func: () => document.body?.innerText ?? '',
@@ -409,11 +454,13 @@ export function createBackgroundHandlerDeps(): BackgroundHandlerDeps {
         }
       }
     },
+    },
+    processEngagementBatch: () => batchProcessor.process(),
   };
 }
 
 export function registerMessageHandlers(
-  deps: BackgroundHandlerDeps = createBackgroundHandlerDeps(),
+  deps: BackgroundHandlerDeps,
 ): void {
   const register = deps.onMessage;
 

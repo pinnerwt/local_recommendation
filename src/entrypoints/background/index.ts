@@ -1,4 +1,4 @@
-import { registerMessageHandlers, registerStreamHandler, createStreamHandlerDeps } from './handlers.ts';
+import { registerMessageHandlers, registerStreamHandler, createStreamHandlerDeps, createBackgroundHandlerDeps } from './handlers.ts';
 import { registerIconToggle } from './icon-toggle.ts';
 import { JobScheduler } from '../../infra/jobs/scheduler.ts';
 import { OffscreenManager } from '../../infra/offscreen/offscreen-manager.ts';
@@ -73,6 +73,8 @@ export default defineBackground(() => {
   log.info('side panel behavior configured');
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 
+  const { deps: handlerDeps, processEngagementBatch } = createBackgroundHandlerDeps();
+
   void (async () => {
     try {
       await openDatabase();
@@ -91,6 +93,7 @@ export default defineBackground(() => {
     chrome.alarms.create('license-refresh', { periodInMinutes: 720 });
     chrome.alarms.create('job:memory-cleanup', { periodInMinutes: 360 });
     chrome.alarms.create('job:memory-sync', { periodInMinutes: 30 });
+    chrome.alarms.create('job:engagement-batch', { periodInMinutes: 5 });
   });
 
   chrome.alarms.onAlarm.addListener(async (alarm) => {
@@ -117,6 +120,9 @@ export default defineBackground(() => {
         } else {
           await executeSyncCycle(log);
         }
+      } else if (alarm.name === 'job:engagement-batch') {
+        await processEngagementBatch();
+        log.info('engagement batch processed');
       }
     } catch (e) {
       log.error('alarm handler failed', e);
@@ -242,7 +248,7 @@ export default defineBackground(() => {
     }
   });
 
-  registerMessageHandlers();
+  registerMessageHandlers(handlerDeps);
   registerStreamHandler(createStreamHandlerDeps());
   registerIconToggle();
 });
