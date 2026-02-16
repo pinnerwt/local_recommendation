@@ -1,3 +1,5 @@
+import { denseCosineSimilarity } from '../../infra/recommendation/topic-preference-store.ts';
+
 export interface PageTopicExtractorDeps {
   getTextContent: () => string;
   getContentSelector: () => string | null;
@@ -8,9 +10,20 @@ export interface PageTopicExtractor {
   extractCandidates(): string[];
 }
 
+export interface EmbeddingPageTopicExtractorDeps extends PageTopicExtractorDeps {
+  embed: (texts: string[]) => Promise<number[][]>;
+}
+
+export interface EmbeddingPageTopicExtractor extends PageTopicExtractor {
+  extractTopics(): Promise<string[]>;
+}
+
 const MAX_INPUT_LENGTH = 5000;
 const MAX_CANDIDATES = 20;
 const MIN_TOKEN_LENGTH = 4;
+const CLUSTER_THRESHOLD = 0.7;
+const MAX_TOPICS = 5;
+const MIN_CANDIDATES_FOR_EMBEDDING = 3;
 
 const STOPWORDS = new Set([
   'the', 'this', 'that', 'with', 'from', 'have', 'about', 'your', 'into',
@@ -80,4 +93,48 @@ export function createPageTopicExtractor(
   }
 
   return { extractCandidates };
+}
+
+export function createEmbeddingPageTopicExtractor(
+  deps: EmbeddingPageTopicExtractorDeps,
+): EmbeddingPageTopicExtractor {
+  const base = createPageTopicExtractor(deps);
+
+  async function extractTopics(): Promise<string[]> {
+    const candidates = base.extractCandidates();
+    if (candidates.length === 0) return [];
+    if (candidates.length < MIN_CANDIDATES_FOR_EMBEDDING) return candidates;
+
+    try {
+      const embeddings = await deps.embed(candidates);
+      
+      const clusters: Array<{ representative: string; members: string[]; embedding: number[] }> = [];
+      
+      for (let i = 0; i < candidates.length; i++) {
+        const candidate = candidates[i]!;
+        const embedding = embeddings[i]!;
+        
+        let merged = false;
+        for (const cluster of clusters) {
+          const sim = denseCosineSimilarity(embedding, cluster.embedding);
+          if (sim > CLUSTER_THRESHOLD) {
+            cluster.members.push(candidate);
+            merged = true;
+            break;
+          }
+        }
+        
+        if (!merged) {
+          clusters.push({ representative: candidate, members: [candidate], embedding });
+        }
+      }
+      
+      clusters.sort((a, b) => b.members.length - a.members.length);
+      return clusters.slice(0, MAX_TOPICS).map((c) => c.representative);
+    } catch {
+      return [];
+    }
+  }
+
+  return { extractCandidates: base.extractCandidates, extractTopics };
 }

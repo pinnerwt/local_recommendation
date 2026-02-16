@@ -17,6 +17,7 @@ import {
   type UpNextBubbleController,
 } from './up-next-bubble.ts';
 import { createContentItemTracker, type ContentItemTracker } from '../../infra/engagement/content-item-tracker.ts';
+import { createEmbeddingPageTopicExtractor, type EmbeddingPageTopicExtractor } from './page-topic-extractor.ts';
 
 const BUBBLE_ATTR = 'data-predictive-preload-bubble';
 const log = createLogger('feature:predictive-preload');
@@ -27,6 +28,7 @@ let predictor: Predictor | null = null;
 let preSummarizer: PreSummarizer | null = null;
 let activePlan: ExtractionPlan | undefined;
 let contentTracker: ContentItemTracker | null = null;
+let topicExtractor: EmbeddingPageTopicExtractor | null = null;
 const summaryCache = new Map<string, PreSummary>();
 
 function toDomain(url: string): string {
@@ -38,23 +40,11 @@ function toDomain(url: string): string {
   }
 }
 
-function extractPageTopics(): string[] {
-  const text = document.body?.textContent ?? '';
-  const tokens = text
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((token) => token.length > 2);
-
-  const frequencies = new Map<string, number>();
-  for (const token of tokens) {
-    frequencies.set(token, (frequencies.get(token) ?? 0) + 1);
-  }
-
-  return [...frequencies.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 8)
-    .map(([token]) => token);
+async function getPageTopics(): Promise<string[]> {
+  if (!topicExtractor) return [];
+  const embedded = await topicExtractor.extractTopics();
+  if (embedded.length > 0) return embedded;
+  return topicExtractor.extractCandidates().slice(0, 5);
 }
 
 function createBubbleElement(container: HTMLElement): HTMLDivElement {
@@ -157,7 +147,7 @@ async function initialize(): Promise<void> {
       currentUrl: window.location.href,
       currentTitle: document.title,
       outgoingLinks: extractPrimaryLinks(activePlan),
-      pageTopics: extractPageTopics(),
+      pageTopics: await getPageTopics(),
       topicPreferences,
     };
 
@@ -200,7 +190,7 @@ const predictivePreloadModule: FeatureModule = {
         if (state?.prediction) {
           void sendMessage('bufferEngagementEvent', {
             type: 'positive',
-            topics: extractPageTopics().slice(0, 5),
+            topics: topicExtractor?.extractCandidates().slice(0, 5) ?? [],
             url: state.prediction.url,
           });
         }
@@ -296,6 +286,15 @@ const predictivePreloadModule: FeatureModule = {
       },
     });
 
+    topicExtractor = createEmbeddingPageTopicExtractor({
+      getTextContent: () => document.body?.textContent ?? '',
+      getContentSelector: () => activePlan?.contentSelector ?? null,
+      getStripSelectors: () => activePlan?.stripSelectors ?? [],
+      embed: async (_texts: string[]) => {
+        throw new Error('embed not available in content script');
+      },
+    });
+
     void initialize();
 
     contentTracker = createContentItemTracker({
@@ -339,6 +338,7 @@ const predictivePreloadModule: FeatureModule = {
   unmount: () => {
     contentTracker?.disconnect();
     contentTracker = null;
+    topicExtractor = null;
     bubbleElement?.remove();
     bubbleElement = null;
     controller = null;

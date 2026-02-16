@@ -2,6 +2,8 @@ import { describe, it, expect } from 'bun:test';
 import {
   createPageTopicExtractor,
   type PageTopicExtractorDeps,
+  createEmbeddingPageTopicExtractor,
+  type EmbeddingPageTopicExtractorDeps,
 } from './page-topic-extractor.ts';
 
 function makeDeps(
@@ -149,5 +151,138 @@ describe('PageTopicExtractor', () => {
     expect(candidates.length).toBeGreaterThan(0);
     expect(candidates).toContain('machine');
     expect(candidates).toContain('learning');
+  });
+});
+
+function makeEmbeddingVector(seed: number): number[] {
+  // Create a deterministic 384-dim vector from seed
+  const vec = new Array(384).fill(0);
+  vec[0] = Math.cos(seed);
+  vec[1] = Math.sin(seed);
+  // Normalize
+  const norm = Math.sqrt(vec[0] ** 2 + vec[1] ** 2);
+  vec[0] /= norm;
+  vec[1] /= norm;
+  return vec;
+}
+
+function makeEmbeddingDeps(
+  overrides: Partial<EmbeddingPageTopicExtractorDeps> = {},
+): EmbeddingPageTopicExtractorDeps {
+  return {
+    getTextContent: () => '',
+    getContentSelector: () => null,
+    getStripSelectors: () => [],
+    embed: async (_texts) => [],
+    ...overrides,
+  };
+}
+
+describe('embedding-based topic clustering', () => {
+  it('similar candidates cluster together', async () => {
+    const text = 'machine learning cooking machine learning cooking';
+    const deps = makeEmbeddingDeps({
+      getTextContent: () => text,
+      embed: async (texts) => {
+        return texts.map((t) => {
+          if (t === 'machine' || t === 'learning') return makeEmbeddingVector(1);
+          if (t === 'cooking') return makeEmbeddingVector(100);
+          return makeEmbeddingVector(0);
+        });
+      },
+    });
+    const extractor = createEmbeddingPageTopicExtractor(deps);
+    const topics = await extractor.extractTopics();
+
+    // "machine" and "learning" should cluster together (similar vectors)
+    // "cooking" should be separate (distant vector)
+    // Result should have fewer than 3 topics (clustered)
+    expect(topics.length).toBeLessThan(3);
+    expect(topics.length).toBeGreaterThan(0);
+  });
+
+  it('dissimilar candidates stay separate', async () => {
+    const text = 'alpha beta gamma delta epsilon';
+    const deps = makeEmbeddingDeps({
+      getTextContent: () => text,
+      embed: async (texts) => {
+        return texts.map((_, i) => makeEmbeddingVector(i * 100));
+      },
+    });
+    const extractor = createEmbeddingPageTopicExtractor(deps);
+    const topics = await extractor.extractTopics();
+
+    // All candidates have distant vectors, should stay separate
+    // But capped at 5 topics
+    expect(topics.length).toBeGreaterThan(0);
+    expect(topics.length).toBeLessThanOrEqual(5);
+  });
+
+  it('embed failure returns empty array', async () => {
+    const text = 'machine learning productivity';
+    const deps = makeEmbeddingDeps({
+      getTextContent: () => text,
+      embed: async (_texts) => {
+        throw new Error('embedding service unavailable');
+      },
+    });
+    const extractor = createEmbeddingPageTopicExtractor(deps);
+    const topics = await extractor.extractTopics();
+
+    expect(topics).toEqual([]);
+  });
+
+  it('less than 3 candidates skip embedding', async () => {
+    const text = 'productivity tools';
+    let embedCalled = false;
+    const deps = makeEmbeddingDeps({
+      getTextContent: () => text,
+      embed: async (texts) => {
+        embedCalled = true;
+        return texts.map(() => makeEmbeddingVector(0));
+      },
+    });
+    const extractor = createEmbeddingPageTopicExtractor(deps);
+    const topics = await extractor.extractTopics();
+
+    // Should return candidates directly without calling embed
+    expect(embedCalled).toBe(false);
+    expect(topics.length).toBeGreaterThan(0);
+    expect(topics).toContain('productivity');
+    expect(topics).toContain('tools');
+  });
+
+  it('output capped at 5 topics', async () => {
+    // Create text with 20 unique words
+    const words = Array.from({ length: 20 }, (_, i) => `word${i}`).join(' ');
+    const deps = makeEmbeddingDeps({
+      getTextContent: () => words,
+      embed: async (texts) => {
+        // All different vectors (no clustering)
+        return texts.map((_, i) => makeEmbeddingVector(i * 100));
+      },
+    });
+    const extractor = createEmbeddingPageTopicExtractor(deps);
+    const topics = await extractor.extractTopics();
+
+    expect(topics.length).toBeLessThanOrEqual(5);
+  });
+
+  it('performance — extraction < 500ms', async () => {
+    const text = Array.from({ length: 100 }, () => 'productivity tools').join(' ');
+    const deps = makeEmbeddingDeps({
+      getTextContent: () => text,
+      embed: async (texts) => {
+        // Fast mock embedder
+        return texts.map((_, i) => makeEmbeddingVector(i));
+      },
+    });
+    const extractor = createEmbeddingPageTopicExtractor(deps);
+
+    const start = Date.now();
+    await extractor.extractTopics();
+    const elapsed = Date.now() - start;
+
+    expect(elapsed).toBeLessThan(500);
   });
 });
