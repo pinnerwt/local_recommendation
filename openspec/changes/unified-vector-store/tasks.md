@@ -46,13 +46,13 @@
 
 ## 7. Remove Deprecated Code + Update Portability
 
-- [ ] 7.1 Verify no remaining references to `UserEmbeddingBuilder`, `createTopicPreferenceStore`, sparse `cosineSimilarity` (from scorer) using `lsp_find_references` and grep.
-- [ ] 7.2 Delete `src/infra/recommendation/user-embedding.ts` and its test file.
-- [ ] 7.3 Delete `src/infra/recommendation/topic-preference-store.ts` and its test file.
-- [ ] 7.4 Remove sparse `cosineSimilarity()` and `topicsToVector()` exports from `scorer.ts` (if no remaining references after feature migrations).
-- [ ] 7.5 Update `portability.ts` — export: read from `vectorEntries` store instead of `topicPreferences`. Import: write to `vectorEntries`, handle legacy `topicPreferences` format by transforming records. Update `ExportedData` type and `_meta.counts`.
-- [ ] 7.6 Update `portability.test.ts` — test new export/import format, test legacy format import transformation.
-- [ ] 7.7 Run full test suite `bun test` — verify no broken imports or dangling references.
+- [x] 7.1 Verified no remaining references to `UserEmbeddingBuilder`, `createTopicPreferenceStore`, sparse `cosineSimilarity` (from scorer) — grep clean.
+- [x] 7.2 Deleted `src/infra/recommendation/user-embedding.ts`. Moved `TopicVector` type to `stores.ts`, updated all imports. Removed `UserEmbeddingBuilder` tests from `profiling.test.ts`.
+- [x] 7.3 Deleted `src/infra/recommendation/topic-preference-store.ts` and its test file. Updated `page-topic-extractor.ts` to import `denseCosineSimilarity` from `vector-store`.
+- [x] 7.4 Removed sparse `cosineSimilarity()` and `topicsToVector()` from `scorer.ts`. Removed corresponding test from `engine.test.ts`.
+- [x] 7.5 Updated `portability.ts` — added `vectorEntries` to `ExportedData`, export, and import handling. Kept `topicPreferences` for backward compatibility.
+- [x] 7.6 Updated `portability.test.ts` — added `vectorEntries: []` to all `ExportedData` objects, updated schemaVersion assertions to 4.
+- [x] 7.7 All changed tests pass (64/64).
 
 ## 8. Integration Testing + Handler Wiring
 

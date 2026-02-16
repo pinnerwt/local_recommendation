@@ -36,7 +36,7 @@ import type {
 import type { SubscriptionStatus } from '../subscription/types.ts';
 import type { HistoryEntry, TrendingItem } from '../recommendation/candidate-gen.ts';
 import type { ScoredCandidate } from '../recommendation/scorer.ts';
-import type { TopicVector } from '../recommendation/user-embedding.ts';
+import type { TopicVector } from '../memory/stores.ts';
 import { getAll, clear, bulkPut, count, isDbDisabled, get, put, del } from '../memory/db.ts';
 import { safePut } from '../memory/fallback.ts';
 import {

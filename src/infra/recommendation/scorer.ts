@@ -1,4 +1,3 @@
-import type { TopicVector } from './user-embedding.ts';
 import type { Candidate } from './candidate-gen.ts';
 
 export interface ScoredCandidate extends Candidate {
@@ -27,30 +26,6 @@ const MIN_BATCH_SIZE = 10;
 const MAX_BATCH_SIZE = 20;
 const MAX_DWELL_MS = 300_000;
 export const SCORER_VERSION = 2;
-
-export function cosineSimilarity(a: TopicVector, b: TopicVector): number {
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  let dotProduct = 0;
-  let normA = 0;
-  let normB = 0;
-  for (const key of keys) {
-    const va = a[key] ?? 0;
-    const vb = b[key] ?? 0;
-    dotProduct += va * vb;
-    normA += va * va;
-    normB += vb * vb;
-  }
-  const denom = Math.sqrt(normA) * Math.sqrt(normB);
-  return denom === 0 ? 0 : dotProduct / denom;
-}
-
-function topicsToVector(topics: string[]): TopicVector {
-  const vector: TopicVector = {};
-  for (const topic of topics) {
-    vector[topic] = (vector[topic] ?? 0) + 1;
-  }
-  return vector;
-}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));

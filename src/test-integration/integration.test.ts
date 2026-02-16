@@ -23,7 +23,7 @@ import {
 import { OpenAiCompatibleClient } from '../infra/llm/client.ts';
 import { TokenCounter } from '../infra/llm/token-counter.ts';
 import { SignalCollector } from '../infra/recommendation/signal-collector.ts';
-import { UserEmbeddingBuilder, type TopicVector } from '../infra/recommendation/user-embedding.ts';
+
 import { CandidateGenerator } from '../infra/recommendation/candidate-gen.ts';
 import { RecommendationScorer, type ScoredCandidate } from '../infra/recommendation/scorer.ts';
 import { RecommendationFilter } from '../infra/recommendation/filter.ts';
@@ -215,24 +215,12 @@ describe('integration flows', () => {
     collector.reportScrollDepth(88);
     collector.reportClick();
 
-    let embeddingStore: TopicVector | undefined;
-    const embeddingBuilder = new UserEmbeddingBuilder({
-      llmExtractTopics: mock(async () => ({ typescript: 0.9, productivity: 0.8 })),
-      loadEmbedding: mock(async () => embeddingStore),
-      saveEmbedding: mock(async (vector) => {
-        embeddingStore = vector;
-      }),
+    const scoreTopicsFn = mock(async (topics: string[]) => {
+      const weights: Record<string, number> = { typescript: 0.9, productivity: 0.8 };
+      let total = 0;
+      for (const t of topics) total += weights[t] ?? 0;
+      return total;
     });
-
-    const embedding = await embeddingBuilder.refresh(
-      capturedSignals.map((signal) => ({
-        type: signal.type as 'dwell' | 'scroll' | 'click' | 'bounce' | 'return-visit',
-        url: 'https://focus.dev/post',
-        domain: 'focus.dev',
-        value: signal.value,
-        timestamp: Date.now(),
-      })),
-    );
 
     const candidateGen = new CandidateGenerator({
       getRecentHistory: mock(async () => [
@@ -247,7 +235,7 @@ describe('integration flows', () => {
           lastVisit: Date.now(),
         },
       ]),
-      getUserEmbedding: mock(async () => embedding),
+      scoreTopics: scoreTopicsFn,
       getTrendingContent: mock(async () => [
         {
           url: 'https://focus.dev/flow-states',
@@ -269,7 +257,7 @@ describe('integration flows', () => {
 
     let scorerCheckpoint: { batchIndex: number; scored: ScoredCandidate[]; version?: number } | undefined;
     const scorer = new RecommendationScorer({
-      getUserEmbedding: mock(async () => embedding),
+      scoreTopics: scoreTopicsFn,
       checkpoint: mock(async (batchIndex: number, scored: ScoredCandidate[], version: number) => {
         scorerCheckpoint = { batchIndex, scored, version };
       }),

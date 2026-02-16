@@ -7,7 +7,6 @@ import {
 } from './candidate-gen.ts';
 import {
   RecommendationScorer,
-  cosineSimilarity,
   type ScoredCandidate,
   type ScorerDeps,
 } from './scorer.ts';
@@ -229,14 +228,6 @@ describe('RecommendationScorer', () => {
       getCheckpoint: mock(async () => undefined),
     };
     scorer = new RecommendationScorer(deps);
-  });
-
-  it('computes cosine similarity for known vectors', () => {
-    const value = cosineSimilarity(
-      { a: 1, b: 1 },
-      { a: 1, b: 0 },
-    );
-    expect(value).toBeCloseTo(Math.SQRT1_2, 5);
   });
 
   it('computes recency decay with 24h half-life', async () => {

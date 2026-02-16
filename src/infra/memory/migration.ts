@@ -16,7 +16,7 @@ import type {
 } from './stores.ts';
 import type { UserSignal } from '../messaging/contracts.ts';
 import type { HistoryEntry, TrendingItem } from '../recommendation/candidate-gen.ts';
-import type { TopicVector } from '../recommendation/user-embedding.ts';
+import type { TopicVector } from './stores.ts';
 import { createLogger } from '../logging/logger.ts';
 
 const log = createLogger('memory:migration');

@@ -49,9 +49,11 @@ export interface FeedbackRecord {
   updatedAt: number;
 }
 
+export type TopicVector = Record<string, number>;
+
 export interface EmbeddingRecord {
   version?: number;
-  vector: Record<string, number>;
+  vector: TopicVector;
   createdAt: number;
   signalCount: number;
   updatedAt: number;

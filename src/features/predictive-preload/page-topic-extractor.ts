@@ -1,4 +1,4 @@
-import { denseCosineSimilarity } from '../../infra/recommendation/topic-preference-store.ts';
+import { denseCosineSimilarity } from '../../infra/vector-store/vector-store.ts';
 
 export interface PageTopicExtractorDeps {
   getTextContent: () => string;

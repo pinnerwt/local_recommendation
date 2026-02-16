@@ -10,7 +10,7 @@ import type {
 } from '../messaging/contracts.ts';
 import type { HistoryEntry, TrendingItem } from '../recommendation/candidate-gen.ts';
 import type { ScoredCandidate } from '../recommendation/scorer.ts';
-import type { TopicVector } from '../recommendation/user-embedding.ts';
+import type { TopicVector } from '../memory/stores.ts';
 
 export const DEFAULT_LLM_CONFIG: LlmConfig = {
   url: '',

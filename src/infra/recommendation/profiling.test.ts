@@ -6,11 +6,6 @@ import {
   type SignalReporter,
 } from './signal-collector.ts';
 import {
-  UserEmbeddingBuilder,
-  type TopicVector,
-  type EmbeddingDeps,
-} from './user-embedding.ts';
-import {
   TemporalPatternDetector,
   type TemporalPattern,
   type BrowsingEvent,
@@ -92,76 +87,6 @@ describe('SignalCollector', () => {
     const signal = reportMock.mock.calls[0]?.[0] as UserSignal;
     expect(signal.type).toBe('return-visit');
     expect(signal.value).toBe(3);
-  });
-});
-
-describe('UserEmbeddingBuilder', () => {
-  let builder: UserEmbeddingBuilder;
-  let llmExtract: ReturnType<typeof mock>;
-  let loadEmbedding: ReturnType<typeof mock>;
-  let saveEmbedding: ReturnType<typeof mock>;
-
-  const sampleTopics: TopicVector = {
-    typescript: 0.8,
-    react: 0.6,
-    testing: 0.4,
-  };
-
-  beforeEach(() => {
-    llmExtract = mock(async () => ({ javascript: 0.9, react: 0.7 }));
-    loadEmbedding = mock(async () => undefined as TopicVector | undefined);
-    saveEmbedding = mock(async (_v: TopicVector) => {});
-
-    const deps: EmbeddingDeps = {
-      llmExtractTopics: llmExtract,
-      loadEmbedding,
-      saveEmbedding,
-    };
-    builder = new UserEmbeddingBuilder(deps);
-  });
-
-  it('creates new embedding from LLM topics when none exists', async () => {
-    const result = await builder.refresh([]);
-    expect(result).toEqual({ javascript: 0.9, react: 0.7 });
-    expect(saveEmbedding).toHaveBeenCalledTimes(1);
-  });
-
-  it('merges new topics with existing embedding via EMA', async () => {
-    loadEmbedding = mock(async () => sampleTopics);
-    const deps: EmbeddingDeps = {
-      llmExtractTopics: llmExtract,
-      loadEmbedding,
-      saveEmbedding,
-    };
-    builder = new UserEmbeddingBuilder(deps, { alpha: 0.3 });
-
-    const result = await builder.refresh([]);
-
-    expect(result.react).toBeCloseTo(0.6 * 0.7 + 0.7 * 0.3, 5);
-    expect(result.typescript).toBeCloseTo(0.8 * 0.7, 5);
-    expect(result.javascript).toBeCloseTo(0.9 * 0.3, 5);
-  });
-
-  it('uses default alpha of 0.3 for EMA', async () => {
-    loadEmbedding = mock(async () => ({ topic: 1.0 }));
-    llmExtract = mock(async () => ({ topic: 0.0 }));
-    const deps: EmbeddingDeps = {
-      llmExtractTopics: llmExtract,
-      loadEmbedding,
-      saveEmbedding,
-    };
-    builder = new UserEmbeddingBuilder(deps);
-
-    const result = await builder.refresh([]);
-    expect(result.topic).toBeCloseTo(1.0 * 0.7 + 0.0 * 0.3, 5);
-  });
-
-  it('passes signals to LLM extraction', async () => {
-    const signals: UserSignal[] = [
-      { type: 'dwell', url: 'https://a.com', domain: 'a.com', value: 30000, timestamp: Date.now() },
-    ];
-    await builder.refresh(signals);
-    expect(llmExtract).toHaveBeenCalledWith(signals);
   });
 });
 

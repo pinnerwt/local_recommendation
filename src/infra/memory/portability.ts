@@ -9,6 +9,7 @@ import type {
   EmbeddingRecord,
   TrendingContentRecord,
   TopicPreferenceRecord,
+  VectorEntryRecord,
   StoreName,
 } from './stores.ts';
 import { STORE_NAMES, DB_VERSION } from './stores.ts';
@@ -43,6 +44,7 @@ export interface ExportedData {
   embeddings: EmbeddingRecord[];
   trendingContent: TrendingContentRecord[];
   topicPreferences: TopicPreferenceRecord[];
+  vectorEntries: VectorEntryRecord[];
   chromeStorage?: Record<string, unknown>;
 }
 
@@ -55,7 +57,7 @@ function getExtensionVersion(): string {
 }
 
 export async function exportAllDataAsJson(): Promise<string> {
-  const storeNames = ['signals', 'history', 'pageSummaries', 'temporalPatterns', 'feedback', 'embeddings', 'trendingContent'] as const;
+  const storeNames = ['signals', 'history', 'pageSummaries', 'temporalPatterns', 'feedback', 'embeddings', 'trendingContent', 'vectorEntries'] as const;
   const counts: Record<string, number> = {};
   const parts: string[] = [];
 
@@ -94,6 +96,7 @@ export async function exportAllData(): Promise<ExportedData> {
   const embeddings = await getAll('embeddings');
   const trendingContentRecords = await getAll('trendingContent');
   const topicPreferencesRecords = await getAll('topicPreferences');
+  const vectorEntriesRecords = await getAll('vectorEntries');
 
   const chromeStorage: Record<string, unknown> = {};
   try {
@@ -117,6 +120,7 @@ export async function exportAllData(): Promise<ExportedData> {
         embeddings: embeddings.length,
         trendingContent: trendingContentRecords.length,
         topicPreferences: topicPreferencesRecords.length,
+        vectorEntries: vectorEntriesRecords.length,
       },
     },
     signals,
@@ -127,6 +131,7 @@ export async function exportAllData(): Promise<ExportedData> {
     embeddings,
     trendingContent: trendingContentRecords,
     topicPreferences: topicPreferencesRecords,
+    vectorEntries: vectorEntriesRecords,
     chromeStorage,
   };
 }
@@ -243,6 +248,19 @@ export async function importData(
       case 'trendingContent':
         await bulkPut('trendingContent', records as TrendingContentRecord[]);
         imported += records.length;
+        break;
+      case 'vectorEntries':
+        for (const record of records as VectorEntryRecord[]) {
+          try {
+            const existing = await get('vectorEntries', record.id);
+            if (!existing) {
+              await put('vectorEntries', record);
+              imported++;
+            } else {
+              skipped++;
+            }
+          } catch { failed++; }
+        }
         break;
     }
   }
