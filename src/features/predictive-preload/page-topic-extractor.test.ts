@@ -73,25 +73,22 @@ describe('PageTopicExtractor', () => {
     ).toBe(true);
   });
 
-  it('boosts repeated terms across paragraphs (cross-paragraph consensus)', () => {
-    const text =
-      'Productivity tools help teams. Software boosts productivity. Unique gadgets arrive. Productivity matters most.';
+  it('boosts terms appearing in 2+ paragraphs over single-paragraph terms', () => {
+    const text = [
+      'Analytics tools improve team workflows daily.',
+      'Data analytics platforms scale across organizations.',
+      'Kubernetes kubernetes containers handle deployment.',
+    ].join('\n');
     const deps = makeDeps({ getTextContent: () => text });
     const extractor = createPageTopicExtractor(deps);
     const candidates = extractor.extractCandidates();
 
-    // "productivity" appears 3 times, should rank higher than "unique" or "gadgets" (1 time each)
-    const productivityIndex = candidates.indexOf('productivity');
-    const uniqueIndex = candidates.indexOf('unique');
-    const gadgetsIndex = candidates.indexOf('gadgets');
+    const analyticsIndex = candidates.indexOf('analytics');
+    const kubernetesIndex = candidates.indexOf('kubernetes');
 
-    expect(productivityIndex).toBeGreaterThanOrEqual(0); // exists
-    if (uniqueIndex >= 0) {
-      expect(productivityIndex).toBeLessThan(uniqueIndex);
-    }
-    if (gadgetsIndex >= 0) {
-      expect(productivityIndex).toBeLessThan(gadgetsIndex);
-    }
+    expect(analyticsIndex).toBeGreaterThanOrEqual(0);
+    expect(kubernetesIndex).toBeGreaterThanOrEqual(0);
+    expect(analyticsIndex).toBeLessThan(kubernetesIndex);
   });
 
   it('returns empty array for empty input', () => {
@@ -135,22 +132,22 @@ describe('PageTopicExtractor', () => {
     expect(candidates.length).toBeLessThanOrEqual(20);
   });
 
-  it('uses content selector when provided (clean content without nav words)', () => {
-    // When getContentSelector returns a value, the caller is responsible for scoping
-    // This test verifies the interface works with clean content
-    const cleanContent =
+  it('caller-filtered content excludes nav/footer words', () => {
+    const filteredContent =
       'machine learning algorithms transform data analysis productivity software';
     const deps = makeDeps({
-      getTextContent: () => cleanContent,
+      getTextContent: () => filteredContent,
       getContentSelector: () => 'article.main-content',
+      getStripSelectors: () => ['nav', 'footer', '.sidebar'],
     });
     const extractor = createPageTopicExtractor(deps);
     const candidates = extractor.extractCandidates();
 
-    // Should produce clean candidates without nav/footer words
     expect(candidates.length).toBeGreaterThan(0);
     expect(candidates).toContain('machine');
     expect(candidates).toContain('learning');
+    expect(candidates.join(' ')).not.toContain('navigation');
+    expect(candidates.join(' ')).not.toContain('footer');
   });
 });
 

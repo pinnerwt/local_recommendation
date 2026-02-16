@@ -54,9 +54,14 @@ export function createPageTopicExtractor(
       text = text.slice(0, MAX_INPUT_LENGTH);
     }
 
-    const tokens = text
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, ' ')
+    const normalized = text.toLowerCase().replace(/[^a-z0-9\s.!?\n]/g, ' ');
+    const paragraphs = normalized
+      .split(/[.!?\n]+/)
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0);
+
+    const tokens = normalized
+      .replace(/[.!?\n]/g, ' ')
       .split(/\s+/)
       .filter((t) => t.length >= MIN_TOKEN_LENGTH && !STOPWORDS.has(t));
 
@@ -71,11 +76,27 @@ export function createPageTopicExtractor(
       bigramFreq.set(bigram, (bigramFreq.get(bigram) ?? 0) + 1);
     }
 
+    const paragraphPresence = new Map<string, number>();
+    for (const para of paragraphs) {
+      const paraTokens = new Set(
+        para.split(/\s+/).filter((t) => t.length >= MIN_TOKEN_LENGTH && !STOPWORDS.has(t)),
+      );
+      for (const token of paraTokens) {
+        paragraphPresence.set(token, (paragraphPresence.get(token) ?? 0) + 1);
+      }
+    }
+
+    const consensusBoost = (term: string): number => {
+      const words = term.split(' ');
+      const maxPresence = Math.max(...words.map((w) => paragraphPresence.get(w) ?? 0));
+      return maxPresence >= 2 ? 1.5 : 1.0;
+    };
+
     const scored: Array<{ term: string; score: number }> = [];
 
     for (const [bigram, count] of bigramFreq) {
       if (count >= 2) {
-        scored.push({ term: bigram, score: count * 1.5 });
+        scored.push({ term: bigram, score: count * 1.5 * consensusBoost(bigram) });
       }
     }
 
@@ -84,7 +105,7 @@ export function createPageTopicExtractor(
         (s) => s.term.includes(token) && s.term.includes(' '),
       );
       if (!coveredByBigram) {
-        scored.push({ term: token, score: count });
+        scored.push({ term: token, score: count * consensusBoost(token) });
       }
     }
 
