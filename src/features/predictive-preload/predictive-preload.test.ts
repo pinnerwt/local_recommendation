@@ -793,6 +793,172 @@ describe('predictive-preload mount/unmount wiring', () => {
     expect(userMessage?.content).toBe('Real page content here');
   });
 
+  it('renders multiple predictions as stacked items', async () => {
+    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
+      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
+      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
+      if (type === 'requestCompletion') {
+        const p = payload as { messages: Array<{ role: string; content: string }> };
+        const sys = p.messages.find((m) => m.role === 'system');
+        if (sys?.content.includes('prediction')) {
+          return JSON.stringify([
+            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
+            { url: 'https://example.com/next-2', title: 'Next two', confidence: 0.82 },
+            { url: 'https://example.com/next-3', title: 'Next three', confidence: 0.73 },
+          ]);
+        }
+        return 'Summary for page.';
+      }
+      return '[]';
+    });
+
+    moduleUnderTest.mount(container);
+    await flushMicrotasks(8);
+
+    const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as HTMLDivElement | null;
+    expect(bubble?.style.display).toBe('block');
+
+    const items = bubble?.querySelectorAll('[data-role="up-next-item"]');
+    expect(items?.length).toBe(3);
+
+    const titles = Array.from(items ?? []).map((el) => el.querySelector('[data-role="item-title"]')?.textContent);
+    expect(titles).toEqual(['Next one', 'Next two', 'Next three']);
+
+    const summaries = Array.from(items ?? []).map((el) => el.querySelector('[data-role="item-summary"]')?.textContent);
+    expect(summaries).toEqual(['Summary for page.', 'Summary for page.', 'Summary for page.']);
+
+    for (const item of Array.from(items ?? [])) {
+      expect(item.querySelector('[data-role="item-open"]')).not.toBeNull();
+      expect(item.querySelector('[data-role="item-dismiss"]')).not.toBeNull();
+    }
+  });
+
+  it('per-item open button sends openBackgroundTab and bufferEngagementEvent', async () => {
+    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
+      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
+      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
+      if (type === 'requestCompletion') {
+        const p = payload as { messages: Array<{ role: string; content: string }> };
+        const sys = p.messages.find((m) => m.role === 'system');
+        if (sys?.content.includes('prediction')) {
+          return JSON.stringify([
+            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
+            { url: 'https://example.com/next-2', title: 'Next two', confidence: 0.82 },
+          ]);
+        }
+        return 'Summary for page.';
+      }
+      return '[]';
+    });
+
+    moduleUnderTest.mount(container);
+    await flushMicrotasks(8);
+
+    sendMessageStub.mockClear();
+
+    const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as HTMLDivElement;
+    const items = bubble.querySelectorAll('[data-role="up-next-item"]');
+    const secondOpenBtn = items[1]?.querySelector('[data-role="item-open"]') as HTMLButtonElement;
+    secondOpenBtn.click();
+
+    await flushMicrotasks(4);
+
+    const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
+    const openTabCall = calls.find((c) => c[0] === 'openBackgroundTab');
+    expect(openTabCall).toBeDefined();
+    expect(openTabCall![1]).toEqual(expect.objectContaining({ url: 'https://example.com/next-2' }));
+
+    const engagementCall = calls.find((c) => c[0] === 'bufferEngagementEvent');
+    expect(engagementCall).toBeDefined();
+    expect(engagementCall![1]).toEqual(expect.objectContaining({ type: 'positive', url: 'https://example.com/next-2' }));
+  });
+
+  it('per-item dismiss button sends bounce signal and removes item from bubble', async () => {
+    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
+      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
+      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
+      if (type === 'requestCompletion') {
+        const p = payload as { messages: Array<{ role: string; content: string }> };
+        const sys = p.messages.find((m) => m.role === 'system');
+        if (sys?.content.includes('prediction')) {
+          return JSON.stringify([
+            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
+            { url: 'https://example.com/next-2', title: 'Next two', confidence: 0.82 },
+          ]);
+        }
+        return 'Summary for page.';
+      }
+      return '[]';
+    });
+
+    moduleUnderTest.mount(container);
+    await flushMicrotasks(8);
+
+    sendMessageStub.mockClear();
+
+    const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as HTMLDivElement;
+    const firstDismissBtn = bubble.querySelectorAll('[data-role="up-next-item"]')[0]
+      ?.querySelector('[data-role="item-dismiss"]') as HTMLButtonElement;
+    firstDismissBtn.click();
+
+    await flushMicrotasks(4);
+
+    const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
+    const signalCall = calls.find((c) => c[0] === 'reportSignal');
+    expect(signalCall).toBeDefined();
+    const signal = signalCall![1] as { type: string; url: string };
+    expect(signal.type).toBe('bounce');
+    expect(signal.url).toBe('https://example.com/next-1');
+
+    const remainingItems = bubble.querySelectorAll('[data-role="up-next-item"]');
+    expect(remainingItems.length).toBe(1);
+    expect(remainingItems[0]?.querySelector('[data-role="item-title"]')?.textContent).toBe('Next two');
+  });
+
+  it('URL-based matching filters predictions when summarization fails for one', async () => {
+    const contentA = 'Full page content for prediction A with enough length';
+    const contentB = 'Full page content for prediction B with enough length';
+    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
+      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
+      if (type === 'fetchPageViaTab') {
+        const p = payload as { url: string };
+        if (p.url === 'https://example.com/next-1') return { content: contentA };
+        return { content: contentB };
+      }
+      if (type === 'requestCompletion') {
+        const p = payload as { messages: Array<{ role: string; content: string }> };
+        const sys = p.messages.find((m) => m.role === 'system');
+        if (sys?.content.includes('prediction')) {
+          return JSON.stringify([
+            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
+            { url: 'https://example.com/next-2', title: 'Next two', confidence: 0.82 },
+          ]);
+        }
+        const user = p.messages.find((m) => m.role === 'user');
+        if (user?.content === contentA) {
+          throw new Error('summarization failed for A');
+        }
+        return 'Summary for next two.';
+      }
+      return '[]';
+    });
+
+    moduleUnderTest.mount(container);
+    await flushMicrotasks(8);
+
+    const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as HTMLDivElement | null;
+    expect(bubble?.style.display).toBe('block');
+
+    const items = bubble?.querySelectorAll('[data-role="up-next-item"]');
+    expect(items?.length).toBe(1);
+
+    const title = items?.[0]?.querySelector('[data-role="item-title"]');
+    expect(title?.textContent).toBe('Next two');
+
+    const summary = items?.[0]?.querySelector('[data-role="item-summary"]');
+    expect(summary?.textContent).toBe('Summary for next two.');
+  });
+
   it('falls back to URL-based summary when fetch returns null', async () => {
     sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
       if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };

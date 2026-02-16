@@ -44,12 +44,12 @@ export class PreSummarizer {
           title: prediction.title,
           summary: summaryText,
         };
-       await this.deps.cachePut(summary);
-         results.push(summary);
-       } catch (e) {
-         log.error('pre-summarize failed', e);
-         continue;
-       }
+        await this.deps.cachePut(summary);
+        results.push(summary);
+      } catch (e) {
+        log.error('pre-summarize failed', e);
+        continue;
+      }
     }
 
     return results;
