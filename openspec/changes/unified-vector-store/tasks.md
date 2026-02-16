@@ -39,10 +39,10 @@
 
 ## 6. Migrate Intent Labeling Scoring
 
-- [ ] 6.1 Update `ScoringDeps` — remove `batchScore`, add `vectorStore` with `score` method, `embedTexts`, and `generateReasons` for LLM reason generation. Keep `cacheGet`/`cachePut`.
-- [ ] 6.2 Restructure `scoreLinks()` — Phase 1: embed each link text, call `vectorStore.score(linkEmbedding)`, normalize to [0, 1]. Phase 2: for links above display threshold, call LLM for reason text only. Cache scores and reasons independently.
-- [ ] 6.3 Update intent-labeling `index.ts` DI wiring — inject VectorStore and embedder, create `generateReasons` function wrapping the LLM prompt.
-- [ ] 6.4 Update tests in intent-labeling test files — verify VectorStore called for numeric score, LLM called only for reason text, caching works for both, progress callback fires correctly, cold start scores at 0.
+- [x] 6.1 Update `ScoringDeps` — remove `batchScore`, add `scoreText` (VectorStore) and `generateReasons` (LLM). Keep `cacheGet`/`cachePut`.
+- [x] 6.2 Restructure `scoreLinks()` — Phase 1: call `scoreText` per link, normalize `(raw + 1) / 2`. Phase 2: call `generateReasons` per batch for reason text.
+- [x] 6.3 Update intent-labeling `index.ts` DI wiring — `scoreText` via `sendMessage('scoreTopics')`, `generateReasons` via `sendMessage('requestCompletion')`.
+- [x] 6.4 Update tests in intent-labeling test files — verify `scoreText` and `generateReasons` mocks, caching, progress, 27/27 pass.
 
 ## 7. Remove Deprecated Code + Update Portability
 

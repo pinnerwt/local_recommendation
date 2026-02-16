@@ -5,7 +5,10 @@ import { isLinkHeavyPage } from './page-detector.ts';
 import { getBadgeColor, getBadgeTooltip } from './badge-logic.ts';
 import { scoreLinks, type ScoringDeps } from './scoring.ts';
 
-const sendMessageMock = mock(async () => '[]');
+const sendMessageMock = mock(async (_type: string, _data?: unknown): Promise<unknown> => {
+  if (_type === 'scoreTopics') return 0;
+  return '[]';
+});
 
 mock.module('../../infra/messaging/rpc.ts', () => ({
   sendMessage: sendMessageMock,
@@ -73,10 +76,10 @@ describe('batched scoring', () => {
 
   beforeEach(() => {
     deps = {
-      batchScore: mock(async (links: Array<{ url: string; text: string }>) =>
+      scoreText: mock(async (_text: string) => 0.2),
+      generateReasons: mock(async (links: Array<{ url: string; text: string; score: number }>) =>
         links.map((link) => ({
           url: link.url,
-          score: 0.6,
           reason: `Scored ${link.url}`,
         })),
       ),
@@ -88,11 +91,11 @@ describe('batched scoring', () => {
   it('batches links in groups of 10-20', async () => {
     await scoreLinks(makeLinks(21), deps, { batchSize: 5 });
 
-    expect(deps.batchScore).toHaveBeenCalledTimes(3);
-    expect(deps.batchScore).toHaveBeenNthCalledWith(1, expect.any(Array));
-    expect((deps.batchScore as ReturnType<typeof mock>).mock.calls[0]?.[0]).toHaveLength(10);
-    expect((deps.batchScore as ReturnType<typeof mock>).mock.calls[1]?.[0]).toHaveLength(10);
-    expect((deps.batchScore as ReturnType<typeof mock>).mock.calls[2]?.[0]).toHaveLength(1);
+    expect(deps.scoreText).toHaveBeenCalledTimes(21);
+    expect(deps.generateReasons).toHaveBeenCalledTimes(3);
+    expect((deps.generateReasons as ReturnType<typeof mock>).mock.calls[0]?.[0]).toHaveLength(10);
+    expect((deps.generateReasons as ReturnType<typeof mock>).mock.calls[1]?.[0]).toHaveLength(10);
+    expect((deps.generateReasons as ReturnType<typeof mock>).mock.calls[2]?.[0]).toHaveLength(1);
   });
 
   it('returns cached score without LLM call', async () => {
@@ -107,7 +110,8 @@ describe('batched scoring', () => {
         reason: 'Cached reason',
       },
     ]);
-    expect(deps.batchScore).not.toHaveBeenCalled();
+    expect(deps.scoreText).not.toHaveBeenCalled();
+    expect(deps.generateReasons).not.toHaveBeenCalled();
     expect(deps.cachePut).not.toHaveBeenCalled();
   });
 
@@ -139,11 +143,9 @@ describe('batched scoring', () => {
 
     const result = await scoreLinks(makeLinks(3), deps, { batchSize: 10 });
 
-    expect(deps.batchScore).toHaveBeenCalledTimes(1);
-    expect((deps.batchScore as ReturnType<typeof mock>).mock.calls[0]?.[0]).toEqual([
-      { url: 'https://example.com/2', text: 'Link 2' },
-      { url: 'https://example.com/3', text: 'Link 3' },
-    ]);
+    expect(deps.scoreText).toHaveBeenCalledTimes(2);
+    expect(deps.generateReasons).toHaveBeenCalledTimes(1);
+    expect((deps.generateReasons as ReturnType<typeof mock>).mock.calls[0]?.[0]).toHaveLength(2);
     expect(result[0]).toEqual({
       url: 'https://example.com/1',
       score: 0.91,
@@ -154,9 +156,10 @@ describe('batched scoring', () => {
   it('25 uncached links -> 2 batches', async () => {
     await scoreLinks(makeLinks(25), deps);
 
-    expect(deps.batchScore).toHaveBeenCalledTimes(2);
-    expect((deps.batchScore as ReturnType<typeof mock>).mock.calls[0]?.[0]).toHaveLength(15);
-    expect((deps.batchScore as ReturnType<typeof mock>).mock.calls[1]?.[0]).toHaveLength(10);
+    expect(deps.scoreText).toHaveBeenCalledTimes(25);
+    expect(deps.generateReasons).toHaveBeenCalledTimes(2);
+    expect((deps.generateReasons as ReturnType<typeof mock>).mock.calls[0]?.[0]).toHaveLength(15);
+    expect((deps.generateReasons as ReturnType<typeof mock>).mock.calls[1]?.[0]).toHaveLength(10);
   });
 });
 
@@ -173,7 +176,10 @@ describe('intent labeling ExtractionPlan integration', () => {
       ({ default: intentLabelingModule } = await import('./index.ts'));
     }
     sendMessageMock.mockReset();
-    sendMessageMock.mockResolvedValue('[]');
+    sendMessageMock.mockImplementation(async (type: string) => {
+      if (type === 'scoreTopics') return 0;
+      return '[]';
+    });
     intentLabelingModule.unmount();
   });
 
@@ -255,11 +261,14 @@ describe('intent labeling prompt context', () => {
       ({ default: intentLabelingModule } = await import('./index.ts'));
     }
     sendMessageMock.mockReset();
-    sendMessageMock.mockResolvedValue('[]');
+    sendMessageMock.mockImplementation(async (type: string) => {
+      if (type === 'scoreTopics') return 0;
+      return '[]';
+    });
     intentLabelingModule.unmount();
   });
 
-  it('includes page topics in batchScore system prompt', async () => {
+  it('includes page topics in generateReasons system prompt', async () => {
     const { document, window } = parseHTML(`<!DOCTYPE html><html><body>
       <main>
         <p>astronomy telescope galaxy astronomy telescope stargazing</p>
@@ -273,23 +282,27 @@ describe('intent labeling prompt context', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(sendMessageMock).toHaveBeenCalledWith('requestCompletion', expect.any(Object));
-    const firstCall = sendMessageMock.mock.calls[0] as unknown[] | undefined;
-    const call = firstCall?.[1] as { messages?: Array<{ role: string; content: string }> } | undefined;
+    const completionCall = (sendMessageMock.mock.calls as unknown[][]).find((c) => c[0] === 'requestCompletion');
+    const call = completionCall?.[1] as { messages?: Array<{ role: string; content: string }> } | undefined;
     const systemPrompt = call?.messages?.find((message) => message.role === 'system')?.content ?? '';
     expect(systemPrompt).toContain('astronomy');
     expect(systemPrompt).toContain('telescope');
   });
 
-  it('parses markdown-fenced JSON scores from LLM and updates badges', async () => {
-    const scores = Array.from({ length: 11 }, (_, i) => ({
-      url: `https://example.com/${i + 1}`,
-      score: i < 4 ? 0.85 : 0.45,
-      reason: 'Scored',
-    }));
-
-    sendMessageMock.mockResolvedValue(
-      '```json\n' + JSON.stringify(scores) + '\n```',
-    );
+  it('parses markdown-fenced JSON reasons from LLM and updates badges', async () => {
+    let scoreCallIndex = 0;
+    sendMessageMock.mockImplementation(async (type: string) => {
+      if (type === 'scoreTopics') {
+        const raw = scoreCallIndex < 4 ? 0.7 : -0.1;
+        scoreCallIndex++;
+        return raw;
+      }
+      const reasons = Array.from({ length: 11 }, (_, i) => ({
+        url: `https://example.com/${i + 1}`,
+        reason: 'Scored',
+      }));
+      return '```json\n' + JSON.stringify(reasons) + '\n```';
+    });
 
     const { document, window } = parseHTML(`<!DOCTYPE html><html><body>
       <main>

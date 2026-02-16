@@ -77,27 +77,27 @@ function extractTopicsFromText(text: string): string[] {
     .map(([token]) => token);
 }
 
-async function batchScore(
-  links: Array<{ url: string; text: string }>,
-): Promise<Array<{ url: string; score: number; reason: string }>> {
+async function generateReasons(
+  links: Array<{ url: string; text: string; score: number }>,
+): Promise<Array<{ url: string; reason: string }>> {
   if (!cachedTopics) {
     cachedTopics = extractTopicsFromText(document.body?.textContent ?? '');
   }
 
   const topicContext =
     cachedTopics.length > 0
-      ? `Score each link's relevance to the user's current research interests: ${cachedTopics.join(', ')}.`
-      : "Score each link's general relevance to the page content.";
+      ? `Generate a brief relevance reason for each link relative to: ${cachedTopics.join(', ')}.`
+      : "Generate a brief relevance reason for each link relative to the page content.";
 
   const response = await sendMessage('requestCompletion', {
     messages: [
       {
         role: 'system',
-        content: `${topicContext} Return a JSON array where each element has {url, score (0-1), reason}.`,
+        content: `${topicContext} Return a JSON array where each element has {url, reason}.`,
       },
       {
         role: 'user',
-        content: JSON.stringify(links),
+        content: JSON.stringify(links.map((l) => ({ url: l.url, text: l.text, score: l.score }))),
       },
     ],
     featureId: 'intent-labeling',
@@ -113,13 +113,11 @@ async function batchScore(
       typeof item === 'object' &&
       item !== null &&
       'url' in item &&
-      'score' in item &&
       'reason' in item &&
       typeof item.url === 'string' &&
-      typeof item.score === 'number' &&
       typeof item.reason === 'string'
     ) {
-      return [{ url: item.url, score: item.score, reason: item.reason }];
+      return [{ url: item.url, reason: item.reason }];
     }
     return [];
   });
@@ -165,7 +163,11 @@ const intentLabelingModule: FeatureModule = {
     }
 
     const deps: ScoringDeps = {
-      batchScore,
+      scoreText: async (text) => {
+        const result = await sendMessage('scoreTopics', { topics: [text] });
+        return result;
+      },
+      generateReasons,
       cacheGet: async (url) => cache.get(url),
       cachePut: async (url, score, reason) => {
         cache.set(url, { score, reason });

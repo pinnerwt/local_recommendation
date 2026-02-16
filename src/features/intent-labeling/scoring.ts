@@ -1,5 +1,6 @@
 export interface ScoringDeps {
-  batchScore: (links: Array<{ url: string; text: string }>) => Promise<Array<{ url: string; score: number; reason: string }>>;
+  scoreText: (text: string) => Promise<number>;
+  generateReasons: (links: Array<{ url: string; text: string; score: number }>) => Promise<Array<{ url: string; reason: string }>>;
   cacheGet: (url: string) => Promise<{ score: number; reason: string } | undefined>;
   cachePut: (url: string, score: number, reason: string) => Promise<void>;
 }
@@ -96,14 +97,24 @@ export async function scoreLinks(
       continue;
     }
 
-    const scoredBatch = await deps.batchScore(batch);
-    for (const scored of scoredBatch) {
-      byUrl.set(scored.url, {
-        url: scored.url,
-        score: scored.score,
-        reason: scored.reason,
+    const scored: Array<{ url: string; text: string; score: number }> = [];
+    for (const link of batch) {
+      const raw = await deps.scoreText(link.text);
+      const normalized = (raw + 1) / 2;
+      scored.push({ url: link.url, text: link.text, score: normalized });
+    }
+
+    const reasons = await deps.generateReasons(scored);
+    const reasonByUrl = new Map(reasons.map((r) => [r.url, r.reason]));
+
+    for (const item of scored) {
+      const reason = reasonByUrl.get(item.url) ?? 'Relevance score computed';
+      byUrl.set(item.url, {
+        url: item.url,
+        score: item.score,
+        reason,
       });
-      await deps.cachePut(scored.url, scored.score, scored.reason);
+      await deps.cachePut(item.url, item.score, reason);
     }
 
     onProgress?.(toProgress(links, byUrl));

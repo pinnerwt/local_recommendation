@@ -2,7 +2,10 @@ import '../../test-utils/setup.ts';
 import { beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { parseHTML } from 'linkedom';
 
-const sendMessageMock = mock(async () => '[]');
+const sendMessageMock = mock(async (_type: string, _data?: unknown): Promise<unknown> => {
+  if (_type === 'scoreTopics') return 0;
+  return '[]';
+});
 
 mock.module('../../infra/messaging/rpc.ts', () => ({
   sendMessage: sendMessageMock,
@@ -43,7 +46,10 @@ async function flushAsyncWork(): Promise<void> {
 describe('intent-labeling mount/unmount', () => {
   beforeEach(() => {
     sendMessageMock.mockReset();
-    sendMessageMock.mockResolvedValue('[]');
+    sendMessageMock.mockImplementation(async (type: string) => {
+      if (type === 'scoreTopics') return 0;
+      return '[]';
+    });
     createDocument(0, 0);
     intentLabelingModule.unmount();
   });
@@ -78,25 +84,23 @@ describe('intent-labeling mount/unmount', () => {
 
   it('onProgress updates badge colors for green/yellow/red scores', async () => {
     const document = createDocument(12, 0);
-    sendMessageMock.mockResolvedValue(
-      JSON.stringify([
-        {
-          url: 'https://example.com/main-1',
-          score: 0.91,
-          reason: 'Strong semantic relevance',
-        },
-        {
-          url: 'https://example.com/main-2',
-          score: 0.52,
-          reason: 'Partial topical overlap',
-        },
-        {
-          url: 'https://example.com/main-3',
-          score: 0.21,
-          reason: 'Weak relevance',
-        },
-      ]),
-    );
+    const rawScores: Record<string, number> = {
+      'main 1': 0.82,
+      'main 2': 0.04,
+      'main 3': -0.58,
+    };
+    const reasons = [
+      { url: 'https://example.com/main-1', reason: 'Strong semantic relevance' },
+      { url: 'https://example.com/main-2', reason: 'Partial topical overlap' },
+      { url: 'https://example.com/main-3', reason: 'Weak relevance' },
+    ];
+    sendMessageMock.mockImplementation(async (type: string, data?: unknown) => {
+      if (type === 'scoreTopics') {
+        const topics = (data as { topics: string[] })?.topics ?? [];
+        return rawScores[topics[0] ?? ''] ?? 0;
+      }
+      return JSON.stringify(reasons);
+    });
 
     intentLabelingModule.mount(document.body);
     await flushAsyncWork();
@@ -112,15 +116,17 @@ describe('intent-labeling mount/unmount', () => {
 
   it('badge tooltip shows relevance percentage and reason', async () => {
     const document = createDocument(11, 0);
-    sendMessageMock.mockResolvedValue(
-      JSON.stringify([
-        {
-          url: 'https://example.com/main-1',
-          score: 0.82,
-          reason: 'Matches active project tasks',
-        },
-      ]),
-    );
+    const reasons = [
+      { url: 'https://example.com/main-1', reason: 'Matches active project tasks' },
+    ];
+    sendMessageMock.mockImplementation(async (type: string, data?: unknown) => {
+      if (type === 'scoreTopics') {
+        const topics = (data as { topics: string[] })?.topics ?? [];
+        if (topics[0] === 'main 1') return 0.64;
+        return 0;
+      }
+      return JSON.stringify(reasons);
+    });
 
     intentLabelingModule.mount(document.body);
     await flushAsyncWork();
