@@ -97,14 +97,14 @@ describe('TopicPreferenceStore', () => {
       expect(typeof records[0]!.updatedAt).toBe('number');
     });
 
-    it('merges weight when similarity > 0.95 (dedup)', async () => {
-      await store.insert('AI model', 1.0);
-      await store.insert('artificial intelligence', 0.5);
-
-      expect(records).toHaveLength(1);
-      expect(records[0]!.topic).toBe('AI model');
-      expect(records[0]!.weight).toBeCloseTo(1.5, 5);
-    });
+     it('merges weight when similarity > 0.95 (dedup)', async () => {
+       await store.insert('AI model', 1.0);
+       await store.insert('artificial intelligence', 0.5);
+ 
+       expect(records).toHaveLength(1);
+       expect(records[0]!.topic).toBe('AI model');
+       expect(records[0]!.weight).toBeCloseTo(0.976, 2);
+     });
 
     it('creates new entry when similarity < 0.95', async () => {
       await store.insert('AI model', 1.0);
@@ -115,41 +115,41 @@ describe('TopicPreferenceStore', () => {
       expect(records[1]!.topic).toBe('cooking');
     });
 
-    it('merges into most similar existing topic when multiple exist', async () => {
-      await store.insert('AI model', 1.0);
-      await store.insert('cooking', 0.3);
-      await store.insert('artificial intelligence', 0.5);
-
-      expect(records).toHaveLength(2);
-      const aiRecord = records.find((r) => r.topic === 'AI model')!;
-      expect(aiRecord.weight).toBeCloseTo(1.5, 5);
-    });
+     it('merges into most similar existing topic when multiple exist', async () => {
+       await store.insert('AI model', 1.0);
+       await store.insert('cooking', 0.3);
+       await store.insert('artificial intelligence', 0.5);
+ 
+       expect(records).toHaveLength(2);
+       const aiRecord = records.find((r) => r.topic === 'AI model')!;
+       expect(aiRecord.weight).toBeCloseTo(0.976, 2);
+     });
   });
 
-  describe('adjustWeight', () => {
-    it('modifies existing weight by delta', async () => {
-      await store.insert('AI model', 1.0);
-      await store.adjustWeight('AI model', -0.5);
-
-      expect(records[0]!.weight).toBeCloseTo(0.5, 5);
-    });
-
-    it('inserts if topic not found', async () => {
-      await store.adjustWeight('new topic', 0.3);
-
-      expect(records).toHaveLength(1);
-      expect(records[0]!.topic).toBe('new topic');
-      expect(records[0]!.weight).toBeCloseTo(0.3, 5);
-    });
-
-    it('accumulates multiple adjustments', async () => {
-      await store.insert('AI model', 1.0);
-      await store.adjustWeight('AI model', -0.3);
-      await store.adjustWeight('AI model', 0.1);
-
-      expect(records[0]!.weight).toBeCloseTo(0.8, 5);
-    });
-  });
+   describe('adjustWeight', () => {
+     it('modifies existing weight by delta', async () => {
+       await store.insert('AI model', 1.0);
+       await store.adjustWeight('AI model', -0.5);
+ 
+       expect(records[0]!.weight).toBeCloseTo(0.805, 2);
+     });
+ 
+     it('inserts if topic not found', async () => {
+       await store.adjustWeight('new topic', 0.3);
+ 
+       expect(records).toHaveLength(1);
+       expect(records[0]!.topic).toBe('new topic');
+       expect(records[0]!.weight).toBeCloseTo(0.3, 5);
+     });
+ 
+     it('accumulates multiple adjustments', async () => {
+       await store.insert('AI model', 1.0);
+       await store.adjustWeight('AI model', -0.3);
+       await store.adjustWeight('AI model', 0.1);
+ 
+       expect(records[0]!.weight).toBeCloseTo(0.7959, 2);
+     });
+   });
 
   describe('score', () => {
     it('returns stored weight for exact match', async () => {
@@ -222,34 +222,91 @@ describe('TopicPreferenceStore', () => {
     });
   });
 
-  describe('invalidateOnModelChange', () => {
-    it('removes records with mismatched modelId', async () => {
-      await store.insert('AI model', 1.0);
-      await store.insert('cooking', 0.5);
+   describe('invalidateOnModelChange', () => {
+     it('removes records with mismatched modelId', async () => {
+       await store.insert('AI model', 1.0);
+       await store.insert('cooking', 0.5);
+ 
+       await store.invalidateOnModelChange('new-model-v2');
+ 
+       expect(records).toHaveLength(0);
+       expect(deps.remove).toHaveBeenCalledTimes(2);
+     });
+ 
+     it('preserves records with matching modelId', async () => {
+       await store.insert('AI model', 1.0);
+ 
+       await store.invalidateOnModelChange('all-MiniLM-L6-v2');
+ 
+       expect(records).toHaveLength(1);
+     });
+ 
+     it('only removes mismatched records in mixed set', async () => {
+       await store.insert('AI model', 1.0);
+       records[0]!.modelId = 'old-model';
+       await store.insert('cooking', 0.5);
+ 
+       await store.invalidateOnModelChange('all-MiniLM-L6-v2');
+ 
+       expect(records).toHaveLength(1);
+       expect(records[0]!.topic).toBe('cooking');
+     });
+   });
 
-      await store.invalidateOnModelChange('new-model-v2');
+   describe('EMA scoring behavior', () => {
+     it('weight converges toward 1.0 after many positive signals', async () => {
+       await store.insert('topic1', 0);
+       for (let i = 0; i < 50; i++) await store.adjustWeight('topic1', 1.0);
+       expect(records[0]!.weight).toBeGreaterThan(0.9);
+       expect(records[0]!.weight).toBeLessThanOrEqual(1.0);
+     });
 
-      expect(records).toHaveLength(0);
-      expect(deps.remove).toHaveBeenCalledTimes(2);
-    });
+     it('weight converges toward -1.0 after many negative signals', async () => {
+       await store.insert('topic1', 0);
+       for (let i = 0; i < 50; i++) await store.adjustWeight('topic1', -1.0);
+       expect(records[0]!.weight).toBeLessThan(-0.9);
+       expect(records[0]!.weight).toBeGreaterThanOrEqual(-1.0);
+     });
 
-    it('preserves records with matching modelId', async () => {
-      await store.insert('AI model', 1.0);
+     it('positive-to-negative shift detected fast (opposing uses ALPHA_CHANGE)', async () => {
+       await store.insert('topic1', 0);
+       // Build positive weight
+       for (let i = 0; i < 10; i++) await store.adjustWeight('topic1', 1.0);
+       const positiveWeight = records[0]!.weight;
+       expect(positiveWeight).toBeGreaterThan(0.3);
+       
+       // Now send opposing negative signals
+       for (let i = 0; i < 8; i++) await store.adjustWeight('topic1', -1.0);
+       expect(records[0]!.weight).toBeLessThan(0); // Should cross zero within 8 opposing signals
+     });
 
-      await store.invalidateOnModelChange('all-MiniLM-L6-v2');
+     it('negative-to-positive shift detected fast (opposing uses ALPHA_CHANGE)', async () => {
+       await store.insert('topic1', 0);
+       // Build negative weight
+       for (let i = 0; i < 10; i++) await store.adjustWeight('topic1', -1.0);
+       const negativeWeight = records[0]!.weight;
+       expect(negativeWeight).toBeLessThan(-0.3);
+       
+       // Now send opposing positive signals — should cross zero within ~5 opposing signals
+       for (let i = 0; i < 5; i++) await store.adjustWeight('topic1', 1.0);
+       expect(records[0]!.weight).toBeGreaterThan(0);
+     });
 
-      expect(records).toHaveLength(1);
-    });
+     it('reinforcement is smooth (same-direction uses ALPHA_REINFORCE)', async () => {
+       await store.insert('topic1', 0.5); // start positive
+       const initial = records[0]!.weight;
+       await store.adjustWeight('topic1', 1.0); // positive reinforcing positive
+       const afterOne = records[0]!.weight;
+       // Change should be small since ALPHA_REINFORCE = 0.048
+       expect(Math.abs(afterOne - initial)).toBeLessThan(0.1);
+     });
 
-    it('only removes mismatched records in mixed set', async () => {
-      await store.insert('AI model', 1.0);
-      records[0]!.modelId = 'old-model';
-      await store.insert('cooking', 0.5);
-
-      await store.invalidateOnModelChange('all-MiniLM-L6-v2');
-
-      expect(records).toHaveLength(1);
-      expect(records[0]!.topic).toBe('cooking');
-    });
-  });
+     it('weight is bounded and does not grow unbounded', async () => {
+       await store.insert('topic1', 0);
+       for (let i = 0; i < 100; i++) await store.adjustWeight('topic1', 1.0);
+       const at100 = records[0]!.weight;
+       expect(at100).toBeLessThanOrEqual(1.05);
+       expect(at100).toBeGreaterThan(0.95);
+     });
+   });
 });

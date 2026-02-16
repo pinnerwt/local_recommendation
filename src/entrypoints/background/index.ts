@@ -93,7 +93,7 @@ export default defineBackground(() => {
     chrome.alarms.create('license-refresh', { periodInMinutes: 720 });
     chrome.alarms.create('job:memory-cleanup', { periodInMinutes: 360 });
     chrome.alarms.create('job:memory-sync', { periodInMinutes: 30 });
-    chrome.alarms.create('job:engagement-batch', { periodInMinutes: 5 });
+    chrome.alarms.create('job:preference-batch', { periodInMinutes: 5 });
   });
 
   chrome.alarms.onAlarm.addListener(async (alarm) => {
@@ -120,7 +120,7 @@ export default defineBackground(() => {
         } else {
           await executeSyncCycle(log);
         }
-      } else if (alarm.name === 'job:engagement-batch') {
+      } else if (alarm.name === 'job:preference-batch') {
         await processEngagementBatch();
         log.info('engagement batch processed');
       }

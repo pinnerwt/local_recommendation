@@ -18,6 +18,8 @@ export interface TopicPreferenceStore {
 const MODEL_ID = 'all-MiniLM-L6-v2';
 const DEDUP_THRESHOLD = 0.95;
 const TOP_K = 3;
+const ALPHA_CHANGE = 0.13;
+const ALPHA_REINFORCE = 0.048;
 
 export function denseCosineSimilarity(a: number[], b: number[]): number {
   let dot = 0;
@@ -45,9 +47,12 @@ export function createTopicPreferenceStore(
     }
 
     if (bestRecord && bestSim > DEDUP_THRESHOLD) {
+      const isOpposing = (weight > 0 && bestRecord.weight < 0) || (weight < 0 && bestRecord.weight > 0);
+      const alpha = isOpposing ? ALPHA_CHANGE : ALPHA_REINFORCE;
+      const mergedWeight = alpha * weight + (1 - alpha) * bestRecord.weight;
       await deps.save({
         ...bestRecord,
-        weight: bestRecord.weight + weight,
+        weight: mergedWeight,
         updatedAt: Date.now(),
       });
     } else {
@@ -66,9 +71,12 @@ export function createTopicPreferenceStore(
     const existing = all.find((r) => r.topic === topic);
 
     if (existing) {
+      const isOpposing = (delta > 0 && existing.weight < 0) || (delta < 0 && existing.weight > 0);
+      const alpha = isOpposing ? ALPHA_CHANGE : ALPHA_REINFORCE;
+      const newWeight = alpha * delta + (1 - alpha) * existing.weight;
       await deps.save({
         ...existing,
-        weight: existing.weight + delta,
+        weight: newWeight,
         updatedAt: Date.now(),
       });
     } else {
