@@ -31,7 +31,6 @@ import {
   getCachedExtractionPlan,
   setCachedExtractionPlan,
   appendUserSignal,
-  getRecentHistory,
   queryRecentHistory,
   getUserEmbedding,
   getTrendingContent,
@@ -225,9 +224,6 @@ async function refreshLicenseFromBackend(
 }
 
 async function runRecommendations(context: BrowsingContext): Promise<RecommendedPage[]> {
-  const config = await getLlmConfig();
-  const client = new OpenAiCompatibleClient(config);
-
   const candidateGen = new CandidateGenerator({
     getRecentHistory: () => queryRecentHistory(7),
     getUserEmbedding,
