@@ -73,6 +73,18 @@ export interface TopicPreferenceRecord {
   updatedAt: number;
 }
 
+export interface VectorEntryRecord {
+  id: string;
+  embedding: number[];
+  metadata: {
+    label: string;
+    weight: number;
+    domain: string;
+    lastSeen: number;
+    modelId: string;
+  };
+}
+
 // ── Database Schema ──────────────────────────────────────────────────
 
 export interface MemoryDBSchema extends DBSchema {
@@ -139,6 +151,13 @@ export interface MemoryDBSchema extends DBSchema {
       'by-updatedAt': number;
     };
   };
+  vectorEntries: {
+    key: string;
+    value: VectorEntryRecord;
+    indexes: {
+      'by-lastSeen': number;
+    };
+  };
 }
 
 // ── Store Names ──────────────────────────────────────────────────────
@@ -151,7 +170,8 @@ export type StoreName =
   | 'feedback'
   | 'embeddings'
   | 'trendingContent'
-  | 'topicPreferences';
+  | 'topicPreferences'
+  | 'vectorEntries';
 
 export const STORE_NAMES: StoreName[] = [
   'signals',
@@ -162,7 +182,8 @@ export const STORE_NAMES: StoreName[] = [
   'embeddings',
   'trendingContent',
   'topicPreferences',
+  'vectorEntries',
 ];
 
 export const DB_NAME = 'tiayn-memory';
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;

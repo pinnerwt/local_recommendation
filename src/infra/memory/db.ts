@@ -86,6 +86,13 @@ export async function openDatabase(): Promise<IDBPDatabase<MemoryDBSchema>> {
         });
         topicPreferences.createIndex('by-updatedAt', 'updatedAt');
       }
+
+      if (!db.objectStoreNames.contains('vectorEntries')) {
+        const vectorEntries = db.createObjectStore('vectorEntries', {
+          keyPath: 'id',
+        });
+        vectorEntries.createIndex('by-lastSeen', 'metadata.lastSeen');
+      }
     },
   });
   } catch (err) {

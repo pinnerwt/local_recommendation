@@ -47,7 +47,7 @@ import {
   feedbackScores as chromeFeedbackScores,
 } from './settings.ts';
 import { query } from '../memory/query.ts';
-import type { SignalRecord, HistoryRecord, EmbeddingRecord, FeedbackRecord, TemporalPatternRecord, TrendingContentRecord, TopicPreferenceRecord } from '../memory/stores.ts';
+import type { SignalRecord, HistoryRecord, EmbeddingRecord, FeedbackRecord, TemporalPatternRecord, TrendingContentRecord, TopicPreferenceRecord, VectorEntryRecord } from '../memory/stores.ts';
 
 async function incrementSyncPendingChanges(n: number): Promise<void> {
   try {
@@ -490,4 +490,22 @@ export async function deleteTopicPreference(topic: string): Promise<void> {
 
 export async function clearTopicPreferences(): Promise<void> {
   await clear('topicPreferences');
+}
+
+// ── Vector Entries ───────────────────────────────────────────────────
+
+export async function getAllVectorEntries(): Promise<VectorEntryRecord[]> {
+  return getAll('vectorEntries');
+}
+
+export async function putVectorEntry(record: VectorEntryRecord): Promise<void> {
+  await put('vectorEntries', record);
+}
+
+export async function deleteVectorEntry(id: string): Promise<void> {
+  await del('vectorEntries', id);
+}
+
+export async function clearVectorEntries(): Promise<void> {
+  await clear('vectorEntries');
 }
