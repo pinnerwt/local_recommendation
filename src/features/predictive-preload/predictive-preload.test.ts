@@ -483,9 +483,11 @@ describe('predictive-preload mount/unmount wiring', () => {
     expect(bubble).not.toBeNull();
     expect(bubble?.style.display).toBe('block');
 
-    const title = bubble?.querySelector('[data-role="up-next-title"]');
-    const summary = bubble?.querySelector('[data-role="up-next-summary"]');
+    const items = bubble?.querySelectorAll('[data-role="up-next-item"]');
+    expect(items?.length).toBe(1);
 
+    const title = items?.[0]?.querySelector('[data-role="item-title"]');
+    const summary = items?.[0]?.querySelector('[data-role="item-summary"]');
     expect(title?.textContent).toBe('Next one');
     expect(summary?.textContent).toBe('Two-sentence preview for next one.');
   });
@@ -518,9 +520,11 @@ describe('predictive-preload mount/unmount wiring', () => {
     expect(bubble).not.toBeNull();
     expect(bubble?.style.display).toBe('block');
 
-    const title = bubble?.querySelector('[data-role="up-next-title"]');
-    const summary = bubble?.querySelector('[data-role="up-next-summary"]');
+    const items = bubble?.querySelectorAll('[data-role="up-next-item"]');
+    expect(items?.length).toBe(1);
 
+    const title = items?.[0]?.querySelector('[data-role="item-title"]');
+    const summary = items?.[0]?.querySelector('[data-role="item-summary"]');
     expect(title?.textContent).toBe('Next one');
     expect(summary?.textContent).toBe('Two-sentence preview for next one.');
   });
@@ -529,28 +533,26 @@ describe('predictive-preload mount/unmount wiring', () => {
     moduleUnderTest.mount(container);
     await flushMicrotasks(8);
 
-    expect(sendMessageStub).toHaveBeenCalledTimes(4);
-    expect(sendMessageStub).toHaveBeenNthCalledWith(1, 'getTopicPreferences');
-    expect(sendMessageStub).toHaveBeenNthCalledWith(
-      2,
-      'requestCompletion',
-      expect.objectContaining({ featureId: 'predictive-preload' }),
+    const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
+    const predictionCall = calls.find(
+      (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('prediction'),
     );
-    expect(sendMessageStub).toHaveBeenNthCalledWith(
-      3,
-      'fetchPageViaTab',
-      expect.objectContaining({ url: 'https://example.com/next-1' }),
-    );
-    expect(sendMessageStub).toHaveBeenNthCalledWith(
-      4,
-      'requestCompletion',
-      expect.objectContaining({ featureId: 'predictive-preload' }),
-    );
+    expect(predictionCall).toBeDefined();
 
-    const predictionPayload = sendMessageStub.mock.calls[1]?.[1] as {
+    const fetchCall = calls.find((c) => c[0] === 'fetchPageViaTab');
+    expect(fetchCall).toBeDefined();
+    expect(fetchCall![1]).toEqual(expect.objectContaining({ url: 'https://example.com/next-1' }));
+
+    const summaryCall = calls.find(
+      (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('Summarize'),
+    );
+    expect(summaryCall).toBeDefined();
+
+    const predictionPayload = predictionCall![1] as {
       messages: Array<{ role: string; content: string }>;
       featureId: string;
     };
+    expect(predictionPayload.featureId).toBe('predictive-preload');
     const predictionUserMessage = predictionPayload.messages.find((message) => message.role === 'user');
     const predictionUserContext = JSON.parse(predictionUserMessage?.content ?? '{}') as {
       url: string;
@@ -568,7 +570,7 @@ describe('predictive-preload mount/unmount wiring', () => {
     expect(predictionUserContext.topics.length).toBeGreaterThan(0);
     expect(predictionUserContext.topicPreferences).toEqual({ productivity: 0.8, ai: 1.2 });
 
-    const summaryPayload = sendMessageStub.mock.calls[3]?.[1] as {
+    const summaryPayload = summaryCall![1] as {
       messages: Array<{ role: string; content: string }>;
       featureId: string;
     };
@@ -637,10 +639,14 @@ describe('predictive-preload mount/unmount wiring', () => {
     moduleUnderTest.mount(container, plan);
     await flushMicrotasks(8);
 
-    const firstPayload = sendMessageStub.mock.calls[1]?.[1] as {
+    const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
+    const predictionCall = calls.find(
+      (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('prediction'),
+    );
+    const predPayload = predictionCall![1] as {
       messages: Array<{ role: string; content: string }>;
     };
-    const userMessage = firstPayload.messages.find((m) => m.role === 'user');
+    const userMessage = predPayload.messages.find((m) => m.role === 'user');
     const context = JSON.parse(userMessage?.content ?? '{}') as {
       links: Array<{ url: string; text: string }>;
     };
@@ -655,10 +661,14 @@ describe('predictive-preload mount/unmount wiring', () => {
     moduleUnderTest.mount(container);
     await flushMicrotasks(8);
 
-    const firstPayload = sendMessageStub.mock.calls[1]?.[1] as {
+    const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
+    const predictionCall = calls.find(
+      (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('prediction'),
+    );
+    const predPayload = predictionCall![1] as {
       messages: Array<{ role: string; content: string }>;
     };
-    const userMessage = firstPayload.messages.find((m) => m.role === 'user');
+    const userMessage = predPayload.messages.find((m) => m.role === 'user');
     const context = JSON.parse(userMessage?.content ?? '{}') as {
       links: Array<{ url: string; text: string }>;
     };
@@ -698,9 +708,9 @@ describe('predictive-preload mount/unmount wiring', () => {
     const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as
       | HTMLDivElement
       | null;
-    const summary = bubble?.querySelector('[data-role="up-next-summary"]');
+    const items = bubble?.querySelectorAll('[data-role="up-next-item"]');
+    const summary = items?.[0]?.querySelector('[data-role="item-summary"]');
 
-    expect(sendMessageStub).toHaveBeenCalledTimes(8);
     expect(summary?.textContent).toBe('Second summary');
   });
 
@@ -708,12 +718,16 @@ describe('predictive-preload mount/unmount wiring', () => {
     moduleUnderTest.mount(container);
     await flushMicrotasks(8);
 
-    expect(sendMessageStub).toHaveBeenNthCalledWith(1, 'getTopicPreferences');
+    const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
+    expect(calls[0]![0]).toBe('getTopicPreferences');
 
-    const predictionPayload = sendMessageStub.mock.calls[1]?.[1] as {
+    const predictionCall = calls.find(
+      (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('prediction'),
+    );
+    const predPayload = predictionCall![1] as {
       messages: Array<{ role: string; content: string }>;
     };
-    const userMessage = predictionPayload.messages.find((m) => m.role === 'user');
+    const userMessage = predPayload.messages.find((m) => m.role === 'user');
     const context = JSON.parse(userMessage?.content ?? '{}') as {
       topicPreferences: Record<string, number>;
     };
@@ -745,10 +759,14 @@ describe('predictive-preload mount/unmount wiring', () => {
       | null;
     expect(bubble?.style.display).toBe('block');
 
-    const predictionPayload = sendMessageStub.mock.calls[1]?.[1] as {
+    const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
+    const predictionCall = calls.find(
+      (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('prediction'),
+    );
+    const predPayload = predictionCall![1] as {
       messages: Array<{ role: string; content: string }>;
     };
-    const userMessage = predictionPayload.messages.find((m) => m.role === 'user');
+    const userMessage = predPayload.messages.find((m) => m.role === 'user');
     const context = JSON.parse(userMessage?.content ?? '{}') as {
       topicPreferences?: Record<string, number>;
     };
@@ -759,13 +777,16 @@ describe('predictive-preload mount/unmount wiring', () => {
     moduleUnderTest.mount(container);
     await flushMicrotasks(8);
 
-    expect(sendMessageStub).toHaveBeenNthCalledWith(
-      3,
-      'fetchPageViaTab',
-      expect.objectContaining({ url: 'https://example.com/next-1' }),
-    );
+    const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
+    const fetchCall = calls.find((c) => c[0] === 'fetchPageViaTab');
+    expect(fetchCall).toBeDefined();
+    expect(fetchCall![1]).toEqual(expect.objectContaining({ url: 'https://example.com/next-1' }));
 
-    const summaryPayload = sendMessageStub.mock.calls[3]?.[1] as {
+    const summaryCall = calls.find(
+      (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('Summarize'),
+    );
+    expect(summaryCall).toBeDefined();
+    const summaryPayload = summaryCall![1] as {
       messages: Array<{ role: string; content: string }>;
     };
     const userMessage = summaryPayload.messages.find((m) => m.role === 'user');
@@ -797,7 +818,12 @@ describe('predictive-preload mount/unmount wiring', () => {
       | null;
     expect(bubble?.style.display).toBe('block');
 
-    const summaryPayload = sendMessageStub.mock.calls[3]?.[1] as {
+    const calls = sendMessageStub.mock.calls as Array<[string, unknown]>;
+    const summaryCall = calls.find(
+      (c) => c[0] === 'requestCompletion' && JSON.stringify(c[1]).includes('Summarize'),
+    );
+    expect(summaryCall).toBeDefined();
+    const summaryPayload = summaryCall![1] as {
       messages: Array<{ role: string; content: string }>;
     };
     const userMessage = summaryPayload.messages.find((m) => m.role === 'user');

@@ -15,6 +15,7 @@ import {
 import {
   createUpNextBubbleController,
   type UpNextBubbleController,
+  type BubbleItem,
 } from './up-next-bubble.ts';
 import { createContentItemTracker, type ContentItemTracker } from '../../infra/engagement/content-item-tracker.ts';
 import { createEmbeddingPageTopicExtractor, type EmbeddingPageTopicExtractor } from './page-topic-extractor.ts';
@@ -65,69 +66,84 @@ function createBubbleElement(container: HTMLElement): HTMLDivElement {
     'display: none',
   ].join(';');
 
-  const title = document.createElement('div');
-  title.setAttribute('data-role', 'up-next-title');
-  title.style.cssText =
-    'font-size: 14px; font-weight: 700; color: #13233a; margin-bottom: 6px;';
+  const header = document.createElement('div');
+  header.style.cssText = 'font-size: 11px; font-weight: 600; color: #7a8ba3; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px;';
+  header.textContent = 'Up Next';
 
-  const summary = document.createElement('div');
-  summary.setAttribute('data-role', 'up-next-summary');
-  summary.style.cssText =
-    'font-size: 12px; line-height: 1.35; color: #31435f; margin-bottom: 8px;';
+  const itemsContainer = document.createElement('div');
+  itemsContainer.setAttribute('data-role', 'up-next-items');
 
-  const actions = document.createElement('div');
-  actions.style.cssText =
-    'display: flex; align-items: center; justify-content: space-between; gap: 10px;';
-
-  const navigateButton = document.createElement('button');
-  navigateButton.textContent = 'Open Up Next';
-  navigateButton.type = 'button';
-  navigateButton.style.cssText =
-    'border: none; border-radius: 8px; padding: 6px 10px; cursor: pointer; background: #1f4f8c; color: #ffffff; font-size: 12px; font-weight: 600;';
-  navigateButton.addEventListener('click', () => {
-    controller?.navigate();
-  });
-
-  const dismissButton = document.createElement('button');
-  dismissButton.textContent = 'x';
-  dismissButton.type = 'button';
-  dismissButton.setAttribute('aria-label', 'Dismiss up next bubble');
-  dismissButton.style.cssText =
-    'border: none; background: transparent; color: #3f4f63; font-size: 14px; font-weight: 700; cursor: pointer;';
-  dismissButton.addEventListener('click', () => {
-    controller?.dismiss();
-    renderBubble(bubble);
-  });
-
-  actions.appendChild(navigateButton);
-  actions.appendChild(dismissButton);
-  bubble.appendChild(title);
-  bubble.appendChild(summary);
-  bubble.appendChild(actions);
+  bubble.appendChild(header);
+  bubble.appendChild(itemsContainer);
   container.appendChild(bubble);
 
   return bubble;
 }
 
 function renderBubble(element: HTMLDivElement): void {
-  if (!controller) {
-    return;
-  }
+  if (!controller) return;
 
   const state = controller.getState();
-  const title = element.querySelector('[data-role="up-next-title"]');
-  const summary = element.querySelector('[data-role="up-next-summary"]');
+  const itemsContainer = element.querySelector('[data-role="up-next-items"]');
+  if (!itemsContainer) return;
 
-  if (!state.visible || !state.prediction || !state.summary) {
+  if (!state.visible || state.items.length === 0) {
     element.style.display = 'none';
-    if (title) title.textContent = '';
-    if (summary) summary.textContent = '';
+    itemsContainer.innerHTML = '';
     return;
   }
 
+  itemsContainer.innerHTML = '';
+
+  state.items.forEach((item, index) => {
+    const itemEl = document.createElement('div');
+    itemEl.setAttribute('data-role', 'up-next-item');
+    itemEl.style.cssText = index < state.items.length - 1
+      ? 'padding: 8px 0; border-bottom: 1px solid rgba(36, 54, 81, 0.1);'
+      : 'padding: 8px 0;';
+
+    const title = document.createElement('div');
+    title.setAttribute('data-role', 'item-title');
+    title.style.cssText = 'font-size: 14px; font-weight: 700; color: #13233a; margin-bottom: 4px;';
+    title.textContent = item.prediction.title;
+
+    const summary = document.createElement('div');
+    summary.setAttribute('data-role', 'item-summary');
+    summary.style.cssText = 'font-size: 12px; line-height: 1.35; color: #31435f; margin-bottom: 6px;';
+    summary.textContent = item.summary;
+
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 10px;';
+
+    const openBtn = document.createElement('button');
+    openBtn.setAttribute('data-role', 'item-open');
+    openBtn.textContent = 'Open';
+    openBtn.type = 'button';
+    openBtn.style.cssText = 'border: none; border-radius: 8px; padding: 6px 10px; cursor: pointer; background: #1f4f8c; color: #ffffff; font-size: 12px; font-weight: 600;';
+    openBtn.addEventListener('click', () => {
+      controller?.navigate(item.prediction.url);
+    });
+
+    const dismissBtn = document.createElement('button');
+    dismissBtn.setAttribute('data-role', 'item-dismiss');
+    dismissBtn.textContent = '\u00d7';
+    dismissBtn.type = 'button';
+    dismissBtn.setAttribute('aria-label', `Dismiss ${item.prediction.title}`);
+    dismissBtn.style.cssText = 'border: none; background: transparent; color: #3f4f63; font-size: 14px; font-weight: 700; cursor: pointer;';
+    dismissBtn.addEventListener('click', () => {
+      controller?.dismiss(item.prediction.url);
+      renderBubble(element);
+    });
+
+    actions.appendChild(openBtn);
+    actions.appendChild(dismissBtn);
+    itemEl.appendChild(title);
+    itemEl.appendChild(summary);
+    itemEl.appendChild(actions);
+    itemsContainer.appendChild(itemEl);
+  });
+
   element.style.display = 'block';
-  if (title) title.textContent = state.prediction.title;
-  if (summary) summary.textContent = state.summary;
 }
 
 async function initialize(): Promise<void> {
@@ -161,13 +177,16 @@ async function initialize(): Promise<void> {
       return;
     }
 
-    const topPrediction = predictions[0];
-    const topSummary = summaries[0];
-    if (!topPrediction || !topSummary) {
+    const summaryMap = new Map(summaries.map((s) => [s.url, s]));
+    const items: BubbleItem[] = predictions
+      .filter((p) => summaryMap.has(p.url))
+      .map((p) => ({ prediction: p, summary: summaryMap.get(p.url)!.summary }));
+
+    if (items.length === 0) {
       return;
     }
 
-    controller.show(topPrediction, topSummary.summary);
+    controller.show(items);
     renderBubble(bubbleElement);
   } catch (e) {
     log.error('initialize failed', e);
@@ -186,14 +205,11 @@ const predictivePreloadModule: FeatureModule = {
     controller = createUpNextBubbleController({
       onNavigate: (url) => {
         void sendMessage('openBackgroundTab', { url });
-        const state = controller?.getState();
-        if (state?.prediction) {
-          void sendMessage('bufferEngagementEvent', {
-            type: 'positive',
-            topics: topicExtractor?.extractCandidates().slice(0, 5) ?? [],
-            url: state.prediction.url,
-          });
-        }
+        void sendMessage('bufferEngagementEvent', {
+          type: 'positive',
+          topics: topicExtractor?.extractCandidates().slice(0, 5) ?? [],
+          url,
+        });
       },
       onDismiss: (prediction) => {
         const signal: UserSignal = {
@@ -204,6 +220,7 @@ const predictivePreloadModule: FeatureModule = {
           timestamp: Date.now(),
         };
         void sendMessage('reportSignal', signal);
+        if (bubbleElement) renderBubble(bubbleElement);
       },
     });
 
