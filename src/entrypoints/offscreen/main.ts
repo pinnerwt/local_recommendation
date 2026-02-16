@@ -1,45 +1,84 @@
 import { OpenAiCompatibleClient } from '../../infra/llm/client.ts';
 import {
+  clearVectorEntries,
+  deleteVectorEntry,
+  getAllVectorEntries,
   getFeatureToggles,
   getFeedbackScores,
   getLlmConfig,
   getRecommendationCheckpoint,
-  queryRecentHistory,
   getScorerCheckpoint,
   getTrendingContent,
-  getUserEmbedding,
   getWhitelistedDomains,
+  putVectorEntry,
+  queryRecentHistory,
   setRecommendationCheckpoint,
   setScorerCheckpoint,
 } from '../../infra/storage/state-store.ts';
+import { createLocalEmbedder } from '../../infra/embedding/local-embedder.ts';
+import { createVectorStore } from '../../infra/vector-store/vector-store.ts';
 import { CandidateGenerator } from '../../infra/recommendation/candidate-gen.ts';
 import { RecommendationFilter } from '../../infra/recommendation/filter.ts';
 import { RecommendationPipeline } from '../../infra/recommendation/pipeline.ts';
 import { RecommendationScorer } from '../../infra/recommendation/scorer.ts';
 import { initializeOffscreenWiring } from '../../infra/offscreen/offscreen-wiring.ts';
 
+const embedder = createLocalEmbedder({
+  loadModel: async () => {
+    const { pipeline } = await import('@xenova/transformers');
+    const model = await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2');
+    return (texts: string[], options?: { pooling: string; normalize: boolean }) =>
+      model(texts, options ?? { pooling: 'mean', normalize: true });
+  },
+});
+
+const vectorStore = createVectorStore({
+  loadAll: async () => {
+    const records = await getAllVectorEntries();
+    return records.map((r) => ({
+      id: r.id,
+      embedding: r.embedding,
+      metadata: r.metadata,
+    }));
+  },
+  save: async (entry) => {
+    await putVectorEntry({
+      id: entry.id,
+      embedding: entry.embedding,
+      metadata: entry.metadata,
+    });
+  },
+  remove: deleteVectorEntry,
+  clearAll: clearVectorEntries,
+});
+
+async function scoreTopics(topics: string[]): Promise<number> {
+  if (topics.length === 0) return 0;
+  const embeddings = await embedder.embed(topics);
+  let total = 0;
+  for (const embedding of embeddings) {
+    total += await vectorStore.score(embedding);
+  }
+  return total;
+}
+
 void initializeOffscreenWiring({
   getLlmConfig,
   createCompletionClient: (config) => new OpenAiCompatibleClient(config),
-  runRecommendations: async (context) => {
+  runRecommendations: async (_context) => {
     const toggles = await getFeatureToggles();
     if (!toggles['discovery-feed']) {
       return [];
     }
 
-    const fallbackEmbedding = Object.fromEntries(context.topics.map((topic) => [topic, 1]));
-
     const candidateGen = new CandidateGenerator({
       getRecentHistory: () => queryRecentHistory(7),
-      getUserEmbedding,
+      scoreTopics,
       getTrendingContent,
     });
 
     const scorer = new RecommendationScorer({
-      getUserEmbedding: async () => {
-        const stored = await getUserEmbedding();
-        return stored ?? fallbackEmbedding;
-      },
+      scoreTopics,
       checkpoint: async (batchIndex, scored, version) => {
         await setScorerCheckpoint({ batchIndex, scored, version });
       },

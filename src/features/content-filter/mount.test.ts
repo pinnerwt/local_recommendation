@@ -2,23 +2,17 @@ import '../../test-utils/setup.ts';
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { parseHTML } from 'linkedom';
 
+const FOCUS_KEYWORDS = new Set(['focus', 'planning', 'deep', 'work']);
+
 const sendMessageStub = mock(
-  async (
-    type: string,
-    _payload?: unknown,
-  ): Promise<Array<{ title: string; summary: string; url: string; score: number; source: 'in-network' }>> => {
-    if (type === 'getRecommendations') {
-      return [
-        {
-          url: 'https://example.com/focus',
-          title: 'focus planning deep work',
-          summary: 'focus planning deep work',
-          score: 0.9,
-          source: 'in-network',
-        },
-      ];
+  async (type: string, payload?: unknown): Promise<unknown> => {
+    if (type === 'scoreTopics') {
+      const topics = (payload as { topics: string[] })?.topics ?? [];
+      const matchCount = topics.filter((t) => FOCUS_KEYWORDS.has(t)).length;
+      // Return raw score in [-1, 1].  High overlap with focus keywords → high score.
+      return matchCount >= 2 ? 0.8 : -0.8;
     }
-    return [];
+    return undefined;
   },
 );
 
@@ -102,8 +96,8 @@ describe('content-filter mount/unmount', () => {
     const low = document.getElementById('low') as HTMLDivElement;
 
     expect(sendMessageStub).toHaveBeenCalledWith(
-      'getRecommendations',
-      expect.objectContaining({ url: 'about:blank' }),
+      'scoreTopics',
+      expect.objectContaining({ topics: expect.any(Array) }),
     );
     expect(low.style.opacity).toBe('0.3');
     expect(low.style.transition).toContain('opacity');

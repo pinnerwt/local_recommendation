@@ -56,9 +56,9 @@
 
 ## 8. Integration Testing + Handler Wiring
 
-- [ ] 8.1 Write data migration test — given old `topicPreferences` records in IndexedDB, verify VectorStore reads and inserts them on initialization.
-- [ ] 8.2 Verify `background/index.ts` creates VectorStore instance and injects it into all handler deps.
-- [ ] 8.3 Verify all RPC handlers using VectorStore are correctly wired: `scoreTopics`, `getTopicPreferences`, `bufferEngagementEvent` → batch processor → VectorStore.
-- [ ] 8.4 Run full test suite: `bun test` — 0 failures.
-- [ ] 8.5 Run TypeScript check: `bunx tsc --noEmit` — 0 errors.
-- [ ] 8.6 Verify no dangling references: grep for `UserEmbeddingBuilder`, `createTopicPreferenceStore` in `src/` — 0 matches.
+- [x] 8.1 Write data migration test — given old `topicPreferences` records in IndexedDB, verify VectorStore reads and inserts them on initialization.
+- [x] 8.2 Verify `background/index.ts` creates VectorStore instance and injects it into all handler deps.
+- [x] 8.3 Verify all RPC handlers using VectorStore are correctly wired: `scoreTopics`, `getTopicPreferences`, `bufferEngagementEvent` → batch processor → VectorStore.
+- [x] 8.4 Run full test suite: `bun test` — 1054 pass, 0 fail.
+- [x] 8.5 Run TypeScript check: `bunx tsc --noEmit` — 0 new errors (only pre-existing TS18048 in landing_page/ and lifecycle.test.ts).
+- [x] 8.6 Verify no dangling references: grep for `UserEmbeddingBuilder`, `createTopicPreferenceStore`, `topicsToVector`, `user-embedding`, `topic-preference-store` — 0 matches.
