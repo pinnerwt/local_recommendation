@@ -287,11 +287,24 @@ const predictivePreloadModule: FeatureModule = {
     });
 
     topicExtractor = createEmbeddingPageTopicExtractor({
-      getTextContent: () => document.body?.textContent ?? '',
+      getTextContent: () => {
+        const selector = activePlan?.contentSelector;
+        if (selector) {
+          const container = document.querySelector(selector);
+          if (container) {
+            const clone = container.cloneNode(true) as HTMLElement;
+            for (const strip of activePlan?.stripSelectors ?? []) {
+              clone.querySelectorAll(strip).forEach((el) => el.remove());
+            }
+            return clone.textContent ?? '';
+          }
+        }
+        return document.body?.textContent ?? '';
+      },
       getContentSelector: () => activePlan?.contentSelector ?? null,
       getStripSelectors: () => activePlan?.stripSelectors ?? [],
-      embed: async (_texts: string[]) => {
-        throw new Error('embed not available in content script');
+      embed: async (texts: string[]) => {
+        return sendMessage('embedTexts', { texts });
       },
     });
 
