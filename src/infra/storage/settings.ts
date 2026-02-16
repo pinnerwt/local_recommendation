@@ -65,6 +65,11 @@ export const breathingLightEnabled = storage.defineItem<boolean>(
   { fallback: true },
 );
 
+export const showYellowBadges = storage.defineItem<boolean>(
+  'local:showYellowBadges',
+  { fallback: false },
+);
+
 export const muteUntil = storage.defineItem<Record<string, number>>(
   'session:muteUntil',
   { fallback: {} },

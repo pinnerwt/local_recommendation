@@ -13,6 +13,7 @@ export interface Settings {
   llm: LlmConfig;
   breathingLightColor: string;
   breathingLightEnabled: boolean;
+  showYellowBadges: boolean;
 }
 
 export interface FeatureToggles {

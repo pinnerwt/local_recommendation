@@ -6,6 +6,7 @@ import {
   featureToggles,
   breathingLightColor,
   breathingLightEnabled,
+  showYellowBadges,
   muteUntil,
   tokenUsageRecords,
   extractionPlanCache,
@@ -167,6 +168,14 @@ export async function isBreathingLightEnabled(): Promise<boolean> {
 
 export async function setBreathingLightEnabled(enabled: boolean): Promise<void> {
   await breathingLightEnabled.setValue(enabled);
+}
+
+export async function isShowYellowBadges(): Promise<boolean> {
+  return showYellowBadges.getValue();
+}
+
+export async function setShowYellowBadges(enabled: boolean): Promise<void> {
+  await showYellowBadges.setValue(enabled);
 }
 
 export async function muteDomain(

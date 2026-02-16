@@ -36,38 +36,46 @@ describe('page detector', () => {
 });
 
 describe('badge logic', () => {
-  it('green for score 0.7', () => {
-    expect(getBadgeColor(0.7)).toBe('green');
+  it('green for score 0.5', () => {
+    expect(getBadgeColor(0.5)).toBe('green');
   });
 
-  it('green for score 0.9', () => {
-    expect(getBadgeColor(0.9)).toBe('green');
+  it('green for score 0.8', () => {
+    expect(getBadgeColor(0.8)).toBe('green');
   });
 
-  it('yellow for score 0.4', () => {
-    expect(getBadgeColor(0.4)).toBe('yellow');
+  it('yellow for score 0.2', () => {
+    expect(getBadgeColor(0.2)).toBe('yellow');
   });
 
-  it('yellow for score 0.69', () => {
-    expect(getBadgeColor(0.69)).toBe('yellow');
+  it('yellow for score 0.49', () => {
+    expect(getBadgeColor(0.49)).toBe('yellow');
   });
 
-  it('red for score 0.3', () => {
-    expect(getBadgeColor(0.3)).toBe('red');
+  it('null for score 0.19', () => {
+    expect(getBadgeColor(0.19)).toBeNull();
   });
 
-  it('red for score 0.0', () => {
-    expect(getBadgeColor(0)).toBe('red');
+  it('null for score -0.5', () => {
+    expect(getBadgeColor(-0.5)).toBeNull();
   });
 
-  it('grey for null score', () => {
-    expect(getBadgeColor(null)).toBe('grey');
+  it('null for score 0', () => {
+    expect(getBadgeColor(0)).toBeNull();
   });
 
-  it('tooltip includes relevance reason', () => {
-    const tooltip = getBadgeTooltip(0.82, 'Matches current project context');
+  it('null for null score', () => {
+    expect(getBadgeColor(null)).toBeNull();
+  });
 
-    expect(tooltip).toContain('Matches current project context');
+  it('tooltip shows High relevance for green score', () => {
+    const tooltip = getBadgeTooltip(0.64, 'Matches current project context');
+    expect(tooltip).toBe('High relevance - Matches current project context');
+  });
+
+  it('tooltip shows Moderate relevance for yellow score', () => {
+    const tooltip = getBadgeTooltip(0.3, 'Partial topical overlap');
+    expect(tooltip).toBe('Moderate relevance - Partial topical overlap');
   });
 });
 

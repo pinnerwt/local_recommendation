@@ -26,6 +26,8 @@ import {
   setBreathingLightColor,
   isBreathingLightEnabled,
   setBreathingLightEnabled,
+  isShowYellowBadges,
+  setShowYellowBadges,
   getTokenUsageRecords,
   appendTokenUsageRecord,
   getCachedExtractionPlan,
@@ -665,7 +667,8 @@ export function registerMessageHandlers(
     const llm = await getLlmConfig();
     const color = await getBreathingLightColor();
     const enabled = await isBreathingLightEnabled();
-    return { llm, breathingLightColor: color, breathingLightEnabled: enabled };
+    const yellowBadges = await isShowYellowBadges();
+    return { llm, breathingLightColor: color, breathingLightEnabled: enabled, showYellowBadges: yellowBadges };
   });
 
   register('updateSettings', async ({ data }) => {
@@ -675,6 +678,9 @@ export function registerMessageHandlers(
     }
     if (data.breathingLightEnabled !== undefined) {
       await setBreathingLightEnabled(data.breathingLightEnabled);
+    }
+    if (data.showYellowBadges !== undefined) {
+      await setShowYellowBadges(data.showYellowBadges);
     }
   });
 

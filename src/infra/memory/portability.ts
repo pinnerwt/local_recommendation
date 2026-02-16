@@ -23,6 +23,8 @@ import {
   domainWhitelist,
   domainBlacklist,
   featureToggles,
+  breathingLightEnabled,
+  showYellowBadges,
   lastCleanupAt,
 } from '../storage/settings.ts';
 
@@ -67,14 +69,16 @@ export async function exportAllDataAsJson(): Promise<string> {
     parts.push(`"${name}":${JSON.stringify(records)}`);
   }
 
-  let chromeStoragePart = '"chromeStorage":{}';
-  try {
-    const cs: Record<string, unknown> = {};
-    cs.whitelistedDomains = await domainWhitelist.getValue();
-    cs.blacklistedDomains = await domainBlacklist.getValue();
-    cs.featureToggles = await featureToggles.getValue();
-    chromeStoragePart = `"chromeStorage":${JSON.stringify(cs)}`;
-  } catch {}
+   let chromeStoragePart = '"chromeStorage":{}';
+   try {
+     const cs: Record<string, unknown> = {};
+     cs.whitelistedDomains = await domainWhitelist.getValue();
+     cs.blacklistedDomains = await domainBlacklist.getValue();
+     cs.featureToggles = await featureToggles.getValue();
+     cs.breathingLightEnabled = await breathingLightEnabled.getValue();
+     cs.showYellowBadges = await showYellowBadges.getValue();
+     chromeStoragePart = `"chromeStorage":${JSON.stringify(cs)}`;
+   } catch {}
 
   const meta: ExportMeta = {
     version: 1,
@@ -98,12 +102,14 @@ export async function exportAllData(): Promise<ExportedData> {
   const topicPreferencesRecords = await getAll('topicPreferences');
   const vectorEntriesRecords = await getAll('vectorEntries');
 
-  const chromeStorage: Record<string, unknown> = {};
-  try {
-    chromeStorage.whitelistedDomains = await domainWhitelist.getValue();
-    chromeStorage.blacklistedDomains = await domainBlacklist.getValue();
-    chromeStorage.featureToggles = await featureToggles.getValue();
-  } catch {}
+   const chromeStorage: Record<string, unknown> = {};
+   try {
+     chromeStorage.whitelistedDomains = await domainWhitelist.getValue();
+     chromeStorage.blacklistedDomains = await domainBlacklist.getValue();
+     chromeStorage.featureToggles = await featureToggles.getValue();
+     chromeStorage.breathingLightEnabled = await breathingLightEnabled.getValue();
+     chromeStorage.showYellowBadges = await showYellowBadges.getValue();
+   } catch {}
 
   return {
     _meta: {

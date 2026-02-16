@@ -21,6 +21,7 @@ describe('ProtocolMap type contracts', () => {
       llm: { url: 'https://api.openai.com/v1', apiKey: 'sk-test', model: 'gpt-4' },
       breathingLightColor: '#3b82f6',
       breathingLightEnabled: true,
+      showYellowBadges: false,
     };
     expect(settings.llm.url).toBe('https://api.openai.com/v1');
     expect(settings.llm.apiKey).toBe('sk-test');

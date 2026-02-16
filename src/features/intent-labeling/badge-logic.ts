@@ -1,22 +1,24 @@
-export type BadgeColor = 'green' | 'yellow' | 'red' | 'grey';
+export type BadgeColor = 'green' | 'yellow';
 
-export function getBadgeColor(score: number | null): BadgeColor {
+export function getBadgeColor(score: number | null): BadgeColor | null {
   if (score === null) {
-    return 'grey';
+    return null;
   }
 
-  if (score >= 0.7) {
+  if (score >= 0.5) {
     return 'green';
   }
 
-  if (score >= 0.4) {
+  if (score >= 0.2) {
     return 'yellow';
   }
 
-  return 'red';
+  return null;
 }
 
 export function getBadgeTooltip(score: number, reason: string): string {
-  const percent = Math.round(score * 100);
-  return `Relevance: ${percent}% - ${reason}`;
+  if (score >= 0.5) {
+    return `High relevance - ${reason}`;
+  }
+  return `Moderate relevance - ${reason}`;
 }

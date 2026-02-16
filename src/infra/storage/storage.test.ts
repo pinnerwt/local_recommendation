@@ -50,6 +50,11 @@ describe('storage item definitions', () => {
     expect(breathingLightEnabled).toBeDefined();
   });
 
+  it('showYellowBadges is defined for local storage', async () => {
+    const { showYellowBadges } = await import('./settings.ts');
+    expect(showYellowBadges).toBeDefined();
+  });
+
   it('muteUntil is defined for session storage', async () => {
     const { muteUntil } = await import('./settings.ts');
     expect(muteUntil).toBeDefined();

@@ -1,3 +1,4 @@
+import { scoreTopics } from './score-topics.ts';
 import { OpenAiCompatibleClient } from '../../infra/llm/client.ts';
 import {
   clearVectorEntries,
@@ -52,14 +53,11 @@ const vectorStore = createVectorStore({
   clearAll: clearVectorEntries,
 });
 
-async function scoreTopics(topics: string[]): Promise<number> {
-  if (topics.length === 0) return 0;
-  const embeddings = await embedder.embed(topics);
-  let total = 0;
-  for (const embedding of embeddings) {
-    total += await vectorStore.score(embedding);
-  }
-  return total / embeddings.length;
+async function scorePageTopics(topics: string[]): Promise<number> {
+  return scoreTopics(topics, {
+    embed: (texts) => embedder.embed(texts),
+    score: (embedding) => vectorStore.score(embedding),
+  });
 }
 
 void initializeOffscreenWiring({
@@ -73,12 +71,12 @@ void initializeOffscreenWiring({
 
     const candidateGen = new CandidateGenerator({
       getRecentHistory: () => queryRecentHistory(7),
-      scoreTopics,
+      scoreTopics: scorePageTopics,
       getTrendingContent,
     });
 
     const scorer = new RecommendationScorer({
-      scoreTopics,
+      scoreTopics: scorePageTopics,
       checkpoint: async (batchIndex, scored, version) => {
         await setScorerCheckpoint({ batchIndex, scored, version });
       },
