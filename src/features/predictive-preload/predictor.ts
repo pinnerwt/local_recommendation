@@ -37,7 +37,7 @@ export class Predictor {
 
       const clamped: Prediction = {
         ...prediction,
-        confidence: Math.max(0, Math.min(1, prediction.confidence)),
+        confidence: Math.max(-1, Math.min(1, prediction.confidence)),
       };
 
       const existing = deduped.get(clamped.url);

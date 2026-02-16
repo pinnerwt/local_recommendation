@@ -14,7 +14,7 @@ export interface SummarizerDeps {
   cachePut: (summary: PreSummary) => Promise<void>;
 }
 
-const MIN_CONFIDENCE = 0.6;
+const MIN_CONFIDENCE = 0.3;
 const MAX_SUMMARIES = 3;
 const log = createLogger('feature:predictive-preload');
 

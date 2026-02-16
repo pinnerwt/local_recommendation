@@ -217,7 +217,7 @@ const predictivePreloadModule: FeatureModule = {
             {
               role: 'system',
               content:
-                'You are a browsing prediction engine. Given the current page context and user topic preferences, predict 1-3 pages the user is likely to visit next. Prefer topics the user has shown interest in. Return JSON: [{url, title, confidence}]',
+                'You are a browsing prediction engine. Given the current page context and user topic preferences, predict 1-3 pages the user is likely to visit next. Prefer topics the user has shown interest in. Return JSON: [{url, title, confidence}] where confidence is a relevance score from -1 (user dislikes this topic) to 1 (highly relevant).',
             },
             {
               role: 'user',
