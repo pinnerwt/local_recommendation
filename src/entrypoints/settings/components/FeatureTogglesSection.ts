@@ -11,6 +11,8 @@ export type FeatureId =
 export interface FeatureTogglesDeps {
   loadToggles: () => Promise<Record<FeatureId, boolean>>;
   saveToggle: (id: FeatureId, enabled: boolean) => Promise<void>;
+  loadShowYellow: () => Promise<boolean>;
+  saveShowYellow: (enabled: boolean) => Promise<void>;
 }
 
 export const ALL_FEATURES: Array<{ id: FeatureId; label: string }> = [

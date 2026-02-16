@@ -79,8 +79,8 @@ function createMockSendMessage() {
 }
 
 describe('SECTION_DEFINITIONS', () => {
-   it('defines exactly 10 sections', () => {
-     expect(SECTION_DEFINITIONS).toHaveLength(10);
+   it('defines exactly 9 sections', () => {
+     expect(SECTION_DEFINITIONS).toHaveLength(9);
    });
 
   it('each section has id and title', () => {
@@ -98,7 +98,6 @@ describe('SECTION_DEFINITIONS', () => {
        'subscription',
        'llm-config',
        'feature-toggles',
-       'intent-labeling',
        'domain-filter',
        'breathing-light',
        'extraction-plans',
@@ -113,7 +112,6 @@ describe('SECTION_DEFINITIONS', () => {
      expect(titles).toContain('Subscription');
      expect(titles).toContain('LLM Configuration');
      expect(titles).toContain('Feature Toggles');
-     expect(titles).toContain('Intent Labeling');
      expect(titles).toContain('Domain Filter');
      expect(titles).toContain('Breathing Light');
      expect(titles).toContain('Extraction Plans');
@@ -230,15 +228,15 @@ describe('createSectionDeps', () => {
      });
    });
 
-   it('creates intent-labeling deps that load showYellowBadges from getSettings', async () => {
-     const deps = createSectionDeps('intent-labeling', mockSend);
+   it('creates feature-toggles deps that load showYellowBadges from getSettings', async () => {
+     const deps = createSectionDeps('feature-toggles', mockSend);
      const showYellow = await deps.loadShowYellow();
      expect(showYellow).toBe(false);
      expect(mockSend).toHaveBeenCalledWith('getSettings');
    });
 
-   it('creates intent-labeling deps that save showYellowBadges via updateSettings', async () => {
-     const deps = createSectionDeps('intent-labeling', mockSend);
+   it('creates feature-toggles deps that save showYellowBadges via updateSettings', async () => {
+     const deps = createSectionDeps('feature-toggles', mockSend);
      await deps.saveShowYellow(true);
      expect(mockSend).toHaveBeenCalledWith('updateSettings', { showYellowBadges: true });
    });
@@ -312,7 +310,6 @@ describe('section collapsibility', () => {
        'subscription',
        'llm-config',
        'feature-toggles',
-       'intent-labeling',
        'domain-filter',
        'breathing-light',
        'extraction-plans',

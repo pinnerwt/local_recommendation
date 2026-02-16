@@ -178,20 +178,24 @@ function LlmConfigUI() {
 }
 
 function FeatureTogglesUI() {
+   const depsRef = useRef(createSectionDeps('feature-toggles', sendMessage));
    const controllerRef = useRef(
-     createFeatureTogglesSection(createSectionDeps('feature-toggles', sendMessage)),
+     createFeatureTogglesSection(depsRef.current),
    );
    const [toggles, setToggles] = useState<Record<FeatureId, boolean>>(controllerRef.current.getToggles());
    const [subscriptionStatus, setSubscriptionStatus] = useState<SubscriptionStatus | null>(null);
+   const [showYellow, setShowYellow] = useState(false);
 
    useEffect(() => {
      void (async () => {
-       const [loadedToggles, status] = await Promise.all([
+       const [loadedToggles, status, yellow] = await Promise.all([
          controllerRef.current.load(),
          sendMessage('getSubscriptionStatus'),
+         depsRef.current.loadShowYellow(),
        ]);
        setToggles(loadedToggles);
        setSubscriptionStatus(status);
+       setShowYellow(yellow);
      })();
    }, []);
 
@@ -202,75 +206,69 @@ function FeatureTogglesUI() {
          const isLocked = isPremiumFeature && subscriptionStatus?.tier === 'free';
 
          return (
-           <div key={feature.id} style={styles.toggleRow}>
-             <span style={{ ...styles.toggleLabel, color: isLocked ? '#9ca3af' : '#374151' }}>
-               {FEATURE_LABELS[feature.id]} {isLocked ? '🔒' : ''}
-             </span>
-             <button
-               type="button"
-               onClick={async () => {
-                 if (isLocked) return;
-                 const next = !toggles[feature.id];
-                 await controllerRef.current.toggle(feature.id, next);
-                 setToggles(controllerRef.current.getToggles());
-               }}
-               disabled={isLocked}
-               style={{
-                 ...styles.toggle,
-                 backgroundColor: toggles[feature.id] ? '#3b82f6' : '#9ca3af',
-                 opacity: isLocked ? 0.5 : 1,
-                 cursor: isLocked ? 'not-allowed' : 'pointer',
-               }}
-             >
-               <span
-                 style={{
-                   ...styles.toggleKnob,
-                   transform: toggles[feature.id] ? 'translateX(18px)' : 'translateX(2px)',
+           <div key={feature.id}>
+             <div style={styles.toggleRow}>
+               <span style={{ ...styles.toggleLabel, color: isLocked ? '#9ca3af' : '#374151' }}>
+                 {FEATURE_LABELS[feature.id]} {isLocked ? '🔒' : ''}
+               </span>
+               <button
+                 type="button"
+                 onClick={async () => {
+                   if (isLocked) return;
+                   const next = !toggles[feature.id];
+                   await controllerRef.current.toggle(feature.id, next);
+                   setToggles(controllerRef.current.getToggles());
                  }}
-               />
-             </button>
+                 disabled={isLocked}
+                 style={{
+                   ...styles.toggle,
+                   backgroundColor: toggles[feature.id] ? '#3b82f6' : '#9ca3af',
+                   opacity: isLocked ? 0.5 : 1,
+                   cursor: isLocked ? 'not-allowed' : 'pointer',
+                 }}
+               >
+                 <span
+                   style={{
+                     ...styles.toggleKnob,
+                     transform: toggles[feature.id] ? 'translateX(18px)' : 'translateX(2px)',
+                   }}
+                 />
+               </button>
+             </div>
+             {feature.id === 'intent-labeling' && toggles['intent-labeling'] && (
+               <div style={{ paddingLeft: 24, paddingBottom: 8 }}>
+                 <div style={styles.toggleRow}>
+                   <span style={{ ...styles.toggleLabel, fontSize: 13, color: '#6b7280' }}>
+                     Show moderate relevance badges
+                   </span>
+                   <button
+                     type="button"
+                     onClick={async () => {
+                       const next = !showYellow;
+                       await depsRef.current.saveShowYellow(next);
+                       setShowYellow(next);
+                     }}
+                     style={{
+                       ...styles.toggle,
+                       backgroundColor: showYellow ? '#3b82f6' : '#9ca3af',
+                     }}
+                   >
+                     <span
+                       style={{
+                         ...styles.toggleKnob,
+                         transform: showYellow ? 'translateX(18px)' : 'translateX(2px)',
+                       }}
+                     />
+                   </button>
+                 </div>
+                 <p style={{ fontSize: 12, color: '#6b7280', margin: '4px 0 0 0' }}>
+                   When enabled, links with moderate relevance (yellow badges) are also shown. By default, only high-relevance (green) badges appear.
+                 </p>
+               </div>
+             )}
            </div>
          );
        })}
-     </div>
-   );
- }
-
- function IntentLabelingUI() {
-   const controllerRef = useRef(createSectionDeps('intent-labeling', sendMessage));
-   const [showYellow, setShowYellow] = useState(false);
-
-   useEffect(() => {
-     void controllerRef.current.loadShowYellow().then(setShowYellow);
-   }, []);
-
-   return (
-     <div style={styles.fieldGroup}>
-       <div style={styles.toggleRow}>
-         <span style={styles.toggleLabel}>Show moderate relevance badges</span>
-         <button
-           type="button"
-           onClick={async () => {
-             const next = !showYellow;
-             await controllerRef.current.saveShowYellow(next);
-             setShowYellow(next);
-           }}
-           style={{
-             ...styles.toggle,
-             backgroundColor: showYellow ? '#3b82f6' : '#9ca3af',
-           }}
-         >
-           <span
-             style={{
-               ...styles.toggleKnob,
-               transform: showYellow ? 'translateX(18px)' : 'translateX(2px)',
-             }}
-           />
-         </button>
-       </div>
-       <p style={{ fontSize: 12, color: '#6b7280', margin: '8px 0 0 0' }}>
-         When enabled, links with moderate relevance (yellow badges) are also shown. By default, only high-relevance (green) badges appear.
-       </p>
      </div>
    );
  }
@@ -1011,7 +1009,6 @@ const SECTION_COMPONENTS: Record<SectionId, () => React.JSX.Element> = {
   subscription: SubscriptionSectionUI,
   'llm-config': LlmConfigUI,
   'feature-toggles': FeatureTogglesUI,
-  'intent-labeling': IntentLabelingUI,
   'domain-filter': DomainFilterUI,
   'breathing-light': BreathingLightUI,
   'extraction-plans': ExtractionPlansUI,

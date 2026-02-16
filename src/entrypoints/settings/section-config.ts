@@ -16,7 +16,6 @@ export type SectionId =
   | 'subscription'
   | 'llm-config'
   | 'feature-toggles'
-  | 'intent-labeling'
   | 'domain-filter'
   | 'breathing-light'
   | 'extraction-plans'
@@ -28,7 +27,6 @@ export const SECTION_DEFINITIONS: Array<{ id: SectionId; title: string }> = [
   { id: 'subscription', title: 'Subscription' },
   { id: 'llm-config', title: 'LLM Configuration' },
   { id: 'feature-toggles', title: 'Feature Toggles' },
-  { id: 'intent-labeling', title: 'Intent Labeling' },
   { id: 'domain-filter', title: 'Domain Filter' },
   { id: 'breathing-light', title: 'Breathing Light' },
   { id: 'extraction-plans', title: 'Extraction Plans' },
@@ -55,11 +53,6 @@ export const FEATURE_LABELS: Record<FeatureId, string> = {
   'browser-agent': 'Browser Agent',
 };
 
-export interface IntentLabelingDeps {
-  loadShowYellow: () => Promise<boolean>;
-  saveShowYellow: (enabled: boolean) => Promise<void>;
-}
-
 export interface DataManagementDeps {
   getStorageStats: () => Promise<{ counts: Record<string, number>; usageMB: number; quotaMB: number; quotaPercent: number; lastCleanupAt: number }>;
   exportData: () => Promise<string>;
@@ -80,7 +73,6 @@ export type SectionDepsMap = {
   subscription: SubscriptionDeps;
   'llm-config': LlmConfigDeps;
   'feature-toggles': FeatureTogglesDeps;
-  'intent-labeling': IntentLabelingDeps;
   'domain-filter': DomainFilterDeps;
   'breathing-light': ColorPickerDeps;
   'extraction-plans': ExtractionPlanDeps;
@@ -125,9 +117,6 @@ export function createSectionDeps(sectionId: SectionId, send: SendMessageFn): Se
         saveToggle: async (id: FeatureId, enabled: boolean) => {
           await send('toggleFeature', { featureId: id, enabled });
         },
-      };
-    case 'intent-labeling':
-      return {
         loadShowYellow: async () => {
           const s = await send('getSettings');
           return s.showYellowBadges;
