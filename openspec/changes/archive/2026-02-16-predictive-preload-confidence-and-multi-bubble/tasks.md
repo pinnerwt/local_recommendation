@@ -25,9 +25,9 @@
 
 ## 4. Wiring Test Restructure & Final Verification
 
-- [ ] 4.1 Replace hardcoded `mock.calls[N]` index access in wiring tests with semantic lookups — find calls by message type and payload content
-- [ ] 4.2 Update `toHaveBeenCalledTimes` assertions to account for multi-prediction call counts
-- [ ] 4.3 Verify existing test behaviors preserved: preferences included in prompt, graceful degradation, unmount resets refs, fetchPageViaTab used for pre-summarization
-- [ ] 4.4 Verify: `bun test src/features/predictive-preload/` — all pass (includes page-topic-extractor tests)
-- [ ] 4.5 Verify: `grep -n "mock.calls\[" predictive-preload.test.ts` returns zero matches
-- [ ] 4.6 Commit: `refactor(predictive-preload): restructure wiring tests to use semantic assertions instead of call indices`
+- [x] 4.1 Replace hardcoded `mock.calls[N]` index access in wiring tests with semantic lookups — find calls by message type and payload content
+- [x] 4.2 Update `toHaveBeenCalledTimes` assertions to account for multi-prediction call counts
+- [x] 4.3 Verify existing test behaviors preserved: preferences included in prompt, graceful degradation, unmount resets refs, fetchPageViaTab used for pre-summarization
+- [x] 4.4 Verify: `bun test src/features/predictive-preload/` — all pass (includes page-topic-extractor tests)
+- [x] 4.5 Verify: `grep -n "mock.calls\[" predictive-preload.test.ts` returns zero matches
+- [x] 4.6 Commit: `refactor(predictive-preload): restructure wiring tests to use semantic assertions instead of call indices`
