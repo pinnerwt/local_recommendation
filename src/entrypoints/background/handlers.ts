@@ -224,45 +224,6 @@ async function refreshLicenseFromBackend(
   }
 }
 
-async function scoreCandidatesWithLlm(
-  client: OpenAiCompatibleClient,
-  context: BrowsingContext,
-  candidates: Array<{ title: string; url: string; topics: string[] }>,
-): Promise<number[]> {
-  const results: number[] = [];
-
-  for (const candidate of candidates) {
-    const prompt = [
-      'Score the relevance for this browsing context from 0.0 to 1.0.',
-      `Context title: ${context.title}`,
-      `Context topics: ${context.topics.join(', ')}`,
-      `Candidate title: ${candidate.title}`,
-      `Candidate topics: ${candidate.topics.join(', ')}`,
-      `Candidate url: ${candidate.url}`,
-      'Respond with only a number.',
-    ].join('\n');
-
-    try {
-      const rawScore = await client.requestCompletion({
-        featureId: 'discovery-feed',
-        stream: false,
-        messages: [{ role: 'user', content: prompt }],
-      });
-      const parsed = Number.parseFloat(rawScore.trim());
-      if (Number.isFinite(parsed)) {
-        results.push(Math.max(0, Math.min(1, parsed)));
-      } else {
-        results.push(0.5);
-      }
-    } catch (e) {
-      log.error('LLM scoring failed for candidate', e);
-      results.push(0.5);
-    }
-  }
-
-  return results;
-}
-
 async function runRecommendations(context: BrowsingContext): Promise<RecommendedPage[]> {
   const config = await getLlmConfig();
   const client = new OpenAiCompatibleClient(config);
@@ -285,10 +246,8 @@ async function runRecommendations(context: BrowsingContext): Promise<Recommended
       }
       return fallback;
     },
-    batchLlmScore: async (candidates) =>
-      scoreCandidatesWithLlm(client, context, candidates),
-    checkpoint: async (batchIndex, scored) => {
-      await setScorerCheckpoint({ batchIndex, scored });
+    checkpoint: async (batchIndex, scored, version) => {
+      await setScorerCheckpoint({ batchIndex, scored, version });
     },
     getCheckpoint: async () => getScorerCheckpoint(),
   });

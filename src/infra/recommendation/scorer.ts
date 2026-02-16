@@ -11,9 +11,8 @@ export interface ScoredCandidate extends Candidate {
 
 export interface ScorerDeps {
   getUserEmbedding: () => Promise<TopicVector>;
-  batchLlmScore: (candidates: Candidate[]) => Promise<number[]>;
-  checkpoint: (batchIndex: number, scored: ScoredCandidate[]) => Promise<void>;
-  getCheckpoint: () => Promise<{ batchIndex: number; scored: ScoredCandidate[] } | undefined>;
+  checkpoint: (batchIndex: number, scored: ScoredCandidate[], version: number) => Promise<void>;
+  getCheckpoint: () => Promise<{ batchIndex: number; scored: ScoredCandidate[]; version?: number } | undefined>;
 }
 
 interface ScorerOptions {
@@ -27,6 +26,7 @@ const DEFAULT_BATCH_SIZE = 15;
 const MIN_BATCH_SIZE = 10;
 const MAX_BATCH_SIZE = 20;
 const MAX_DWELL_MS = 300_000;
+export const SCORER_VERSION = 2;
 
 export function cosineSimilarity(a: TopicVector, b: TopicVector): number {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
@@ -65,7 +65,8 @@ export class RecommendationScorer {
     const now = options.now ?? Date.now();
     const batchSize = clamp(options.batchSize ?? DEFAULT_BATCH_SIZE, MIN_BATCH_SIZE, MAX_BATCH_SIZE);
     const userEmbedding = await this.deps.getUserEmbedding();
-    const checkpoint = await this.deps.getCheckpoint();
+    const rawCheckpoint = await this.deps.getCheckpoint();
+    const checkpoint = rawCheckpoint?.version === SCORER_VERSION ? rawCheckpoint : undefined;
 
     const scored: ScoredCandidate[] = checkpoint?.scored ? [...checkpoint.scored] : [];
     const startBatchIndex = checkpoint ? checkpoint.batchIndex + 1 : 0;
@@ -77,31 +78,27 @@ export class RecommendationScorer {
       const batch = candidates.slice(start, start + batchSize);
       if (batch.length === 0) continue;
 
-      const llmScores = await this.deps.batchLlmScore(batch);
-
       for (let i = 0; i < batch.length; i++) {
         const candidate = batch[i]!;
         const relevanceScore = cosineSimilarity(userEmbedding, topicsToVector(candidate.topics));
         const recencyScore = this.computeRecencyScore(candidate.lastVisit, now);
         const engagementPrediction = this.computeEngagementPrediction(candidate.engagementScore);
-        const llmScore = clamp(llmScores[i] ?? 0, 0, 1);
         const totalScore =
-          0.3 * relevanceScore +
-          0.2 * recencyScore +
-          0.2 * engagementPrediction +
-          0.3 * llmScore;
+          0.5 * relevanceScore +
+          0.25 * recencyScore +
+          0.25 * engagementPrediction;
 
         scored.push({
           ...candidate,
           relevanceScore,
           recencyScore,
           engagementPrediction,
-          llmScore,
+          llmScore: 0,
           totalScore,
         });
       }
 
-      await this.deps.checkpoint(batchIndex, [...scored]);
+      await this.deps.checkpoint(batchIndex, [...scored], SCORER_VERSION);
     }
 
     return scored;

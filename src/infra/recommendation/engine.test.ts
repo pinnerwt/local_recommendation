@@ -213,7 +213,6 @@ describe('RecommendationScorer', () => {
   beforeEach(() => {
     deps = {
       getUserEmbedding: mock(async () => ({ typescript: 1 })),
-      batchLlmScore: mock(async (candidates: Candidate[]) => candidates.map(() => 0.5)),
       checkpoint: mock(async () => {}),
       getCheckpoint: mock(async () => undefined),
     };
@@ -267,9 +266,10 @@ describe('RecommendationScorer', () => {
     expect(scored[1]!.engagementPrediction).toBeCloseTo(0.5, 5);
   });
 
-  it('batches LLM scoring calls', async () => {
-    const batchLlmScore = mock(async (cands: Candidate[]) => cands.map(() => 0.6));
-    deps.batchLlmScore = batchLlmScore;
+  it('scores candidates in batches and applies formula without LLM scoring', async () => {
+    const now = Date.now();
+    const checkpoint = mock(async () => {});
+    deps.checkpoint = checkpoint;
     scorer = new RecommendationScorer(deps);
 
     const candidates: Candidate[] = Array.from({ length: 25 }, (_, i) => ({
@@ -277,13 +277,19 @@ describe('RecommendationScorer', () => {
       title: `${i}`,
       domain: 'a.com',
       topics: ['typescript'],
-      source: 'in-network',
+      source: 'in-network' as const,
+      lastVisit: now,
+      engagementScore: 150_000,
     }));
 
-    await scorer.score(candidates, { batchSize: 15 });
-    expect(batchLlmScore).toHaveBeenCalledTimes(2);
-    expect(batchLlmScore.mock.calls[0]![0]).toHaveLength(15);
-    expect(batchLlmScore.mock.calls[1]![0]).toHaveLength(10);
+    const result = await scorer.score(candidates, { batchSize: 15, now });
+    expect(checkpoint).toHaveBeenCalledTimes(2);
+    expect(result).toHaveLength(25);
+    expect(result[0]!.llmScore).toBe(0);
+    expect(result[0]!.totalScore).toBeCloseTo(
+      0.5 * result[0]!.relevanceScore + 0.25 * result[0]!.recencyScore + 0.25 * result[0]!.engagementPrediction,
+      5,
+    );
   });
 
   it('checkpoints after each completed batch', async () => {
@@ -314,18 +320,18 @@ describe('RecommendationScorer', () => {
         relevanceScore: 1,
         recencyScore: 1,
         engagementPrediction: 1,
-        llmScore: 0.8,
-        totalScore: 0.94,
+        llmScore: 0,
+        totalScore: 1.0,
       },
     ];
 
-    const getCheckpoint: ScorerDeps['getCheckpoint'] = async () => ({
+    deps.getCheckpoint = mock(async () => ({
       batchIndex: 1,
       scored: resumeScored,
-    });
-    deps.getCheckpoint = getCheckpoint;
-    const batchLlmScore = mock(async (cands: Candidate[]) => cands.map(() => 0.4));
-    deps.batchLlmScore = batchLlmScore;
+      version: 2,
+    }));
+    const checkpoint = mock(async () => {});
+    deps.checkpoint = checkpoint;
     scorer = new RecommendationScorer(deps);
 
     const candidates: Candidate[] = Array.from({ length: 25 }, (_, i) => ({
@@ -337,14 +343,51 @@ describe('RecommendationScorer', () => {
     }));
 
     const result = await scorer.score(candidates, { batchSize: 10 });
-    expect(batchLlmScore).toHaveBeenCalledTimes(1);
-    expect(batchLlmScore.mock.calls[0]![0]).toHaveLength(5);
+    expect(checkpoint).toHaveBeenCalledTimes(1);
     expect(result[0]!.url).toBe('https://a.com/0');
+  });
+
+  it('discards checkpoint with wrong version and re-scores from scratch', async () => {
+    const staleScored: ScoredCandidate[] = [
+      {
+        url: 'https://a.com/stale',
+        title: 'stale',
+        domain: 'a.com',
+        topics: ['typescript'],
+        source: 'in-network' as const,
+        relevanceScore: 1,
+        recencyScore: 1,
+        engagementPrediction: 1,
+        llmScore: 0,
+        totalScore: 1.0,
+      },
+    ];
+
+    deps.getCheckpoint = mock(async () => ({
+      batchIndex: 1,
+      scored: staleScored,
+      version: 1,
+    }));
+    const checkpoint = mock(async () => {});
+    deps.checkpoint = checkpoint;
+    scorer = new RecommendationScorer(deps);
+
+    const candidates: Candidate[] = Array.from({ length: 10 }, (_, i) => ({
+      url: `https://a.com/${i}`,
+      title: `${i}`,
+      domain: 'a.com',
+      topics: ['typescript'],
+      source: 'in-network' as const,
+    }));
+
+    const result = await scorer.score(candidates, { batchSize: 10 });
+    expect(result).toHaveLength(10);
+    expect(checkpoint).toHaveBeenCalledTimes(1);
+    expect(result.every((c) => c.url !== 'https://a.com/stale')).toBe(true);
   });
 
   it('calculates weighted total score correctly', async () => {
     deps.getUserEmbedding = mock(async () => ({ topic: 1 }));
-    deps.batchLlmScore = mock(async () => [0.7]);
     scorer = new RecommendationScorer(deps);
 
     const now = Date.now();
@@ -362,7 +405,7 @@ describe('RecommendationScorer', () => {
 
     const result = await scorer.score(candidates, { now, batchSize: 15 });
     expect(result[0]!.totalScore).toBeCloseTo(
-      0.3 * 1 + 0.2 * 1 + 0.2 * 0.5 + 0.3 * 0.7,
+      0.5 * 1 + 0.25 * 1 + 0.25 * 0.5,
       5,
     );
   });
@@ -395,7 +438,7 @@ describe('RecommendationFilter', () => {
       relevanceScore: totalScore,
       recencyScore: totalScore,
       engagementPrediction: totalScore,
-      llmScore: totalScore,
+      llmScore: 0,
       totalScore,
     };
   }
@@ -501,7 +544,7 @@ describe('RecommendationPipeline', () => {
       relevanceScore: 1,
       recencyScore: 1,
       engagementPrediction: 1,
-      llmScore: 1,
+      llmScore: 0,
       totalScore: 1,
     }];
     deps.candidateGen.generate = mock(async () => candidates);
@@ -526,7 +569,7 @@ describe('RecommendationPipeline', () => {
       relevanceScore: 1,
       recencyScore: 1,
       engagementPrediction: 1,
-      llmScore: 1,
+      llmScore: 0,
       totalScore: 1,
     }];
     deps.candidateGen.generate = mock(async () => candidates);
@@ -556,7 +599,7 @@ describe('RecommendationPipeline', () => {
       relevanceScore: 1,
       recencyScore: 1,
       engagementPrediction: 1,
-      llmScore: 1,
+      llmScore: 0,
       totalScore: 1,
     }];
 
@@ -579,7 +622,7 @@ describe('RecommendationPipeline', () => {
       relevanceScore: 1,
       recencyScore: 1,
       engagementPrediction: 1,
-      llmScore: 1,
+      llmScore: 0,
       totalScore: 1,
     }];
 

@@ -16,6 +16,7 @@ export interface EmbeddingPageTopicExtractorDeps extends PageTopicExtractorDeps 
 
 export interface EmbeddingPageTopicExtractor extends PageTopicExtractor {
   extractTopics(): Promise<string[]>;
+  extractTopicClusters(): Promise<Array<{ label: string; embedding: number[] }>>;
 }
 
 const MAX_INPUT_LENGTH = 5000;
@@ -121,6 +122,35 @@ export function createEmbeddingPageTopicExtractor(
 ): EmbeddingPageTopicExtractor {
   const base = createPageTopicExtractor(deps);
 
+  async function clusterCandidates(
+    candidates: string[],
+    embeddings: number[][],
+  ): Promise<Array<{ representative: string; members: string[]; embedding: number[] }>> {
+    const clusters: Array<{ representative: string; members: string[]; embedding: number[] }> = [];
+    
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i]!;
+      const embedding = embeddings[i]!;
+      
+      let merged = false;
+      for (const cluster of clusters) {
+        const sim = denseCosineSimilarity(embedding, cluster.embedding);
+        if (sim > CLUSTER_THRESHOLD) {
+          cluster.members.push(candidate);
+          merged = true;
+          break;
+        }
+      }
+      
+      if (!merged) {
+        clusters.push({ representative: candidate, members: [candidate], embedding });
+      }
+    }
+    
+    clusters.sort((a, b) => b.members.length - a.members.length);
+    return clusters.slice(0, MAX_TOPICS);
+  }
+
   async function extractTopics(): Promise<string[]> {
     const candidates = base.extractCandidates();
     if (candidates.length === 0) return [];
@@ -128,34 +158,36 @@ export function createEmbeddingPageTopicExtractor(
 
     try {
       const embeddings = await deps.embed(candidates);
-      
-      const clusters: Array<{ representative: string; members: string[]; embedding: number[] }> = [];
-      
-      for (let i = 0; i < candidates.length; i++) {
-        const candidate = candidates[i]!;
-        const embedding = embeddings[i]!;
-        
-        let merged = false;
-        for (const cluster of clusters) {
-          const sim = denseCosineSimilarity(embedding, cluster.embedding);
-          if (sim > CLUSTER_THRESHOLD) {
-            cluster.members.push(candidate);
-            merged = true;
-            break;
-          }
-        }
-        
-        if (!merged) {
-          clusters.push({ representative: candidate, members: [candidate], embedding });
-        }
-      }
-      
-      clusters.sort((a, b) => b.members.length - a.members.length);
-      return clusters.slice(0, MAX_TOPICS).map((c) => c.representative);
+      const clusters = await clusterCandidates(candidates, embeddings);
+      return clusters.map((c) => c.representative);
     } catch {
       return [];
     }
   }
 
-  return { extractCandidates: base.extractCandidates, extractTopics };
+  async function extractTopicClusters(): Promise<Array<{ label: string; embedding: number[] }>> {
+    const candidates = base.extractCandidates();
+    if (candidates.length === 0) return [];
+    
+    try {
+      const embeddings = await deps.embed(candidates);
+      
+      if (candidates.length < MIN_CANDIDATES_FOR_EMBEDDING) {
+        return candidates.map((candidate, i) => ({
+          label: candidate,
+          embedding: embeddings[i]!,
+        }));
+      }
+
+      const clusters = await clusterCandidates(candidates, embeddings);
+      return clusters.map((c) => ({
+        label: c.representative,
+        embedding: c.embedding,
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  return { extractCandidates: base.extractCandidates, extractTopics, extractTopicClusters };
 }

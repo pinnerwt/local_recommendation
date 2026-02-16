@@ -15,7 +15,7 @@ export interface SummarizerDeps {
 }
 
 const MIN_CONFIDENCE = 0.3;
-const MAX_SUMMARIES = 3;
+const MAX_SUMMARIES = 1;
 const log = createLogger('feature:predictive-preload');
 
 export class PreSummarizer {

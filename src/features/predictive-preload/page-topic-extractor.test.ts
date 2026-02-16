@@ -283,3 +283,138 @@ describe('embedding-based topic clustering', () => {
     expect(elapsed).toBeLessThan(500);
   });
 });
+
+describe('extractTopicClusters', () => {
+  it('returns array of cluster representatives with 384-dim embeddings', async () => {
+    const text = 'machine learning cooking machine learning cooking';
+    const deps = makeEmbeddingDeps({
+      getTextContent: () => text,
+      embed: async (texts) => {
+        return texts.map((t) => {
+          if (t === 'machine' || t === 'learning') return makeEmbeddingVector(1);
+          if (t === 'cooking') return makeEmbeddingVector(100);
+          return makeEmbeddingVector(0);
+        });
+      },
+    });
+    const extractor = createEmbeddingPageTopicExtractor(deps);
+    const clusters = await extractor.extractTopicClusters();
+
+    expect(Array.isArray(clusters)).toBe(true);
+    expect(clusters.length).toBeGreaterThan(0);
+    
+    for (const cluster of clusters) {
+      expect(typeof cluster.label).toBe('string');
+      expect(Array.isArray(cluster.embedding)).toBe(true);
+      expect(cluster.embedding.length).toBe(384);
+      // Check embedding is normalized (roughly)
+      const norm = Math.sqrt(cluster.embedding.reduce((sum, v) => sum + v * v, 0));
+      expect(norm).toBeCloseTo(1, 1);
+    }
+  });
+
+  it('respects MAX_TOPICS (5) limit sorted by cluster size descending', async () => {
+    // Create text with 20 unique words
+    const words = Array.from({ length: 20 }, (_, i) => `word${i}`).join(' ');
+    const deps = makeEmbeddingDeps({
+      getTextContent: () => words,
+      embed: async (texts) => {
+        // All different vectors (no clustering)
+        return texts.map((_, i) => makeEmbeddingVector(i * 100));
+      },
+    });
+    const extractor = createEmbeddingPageTopicExtractor(deps);
+    const clusters = await extractor.extractTopicClusters();
+
+    expect(clusters.length).toBeLessThanOrEqual(5);
+  });
+
+  it('returns empty array when no candidates (empty/short text)', async () => {
+    const deps = makeEmbeddingDeps({
+      getTextContent: () => '',
+      embed: async (texts) => texts.map(() => makeEmbeddingVector(0)),
+    });
+    const extractor = createEmbeddingPageTopicExtractor(deps);
+    const clusters = await extractor.extractTopicClusters();
+
+    expect(clusters).toEqual([]);
+  });
+
+  it('returns candidates with embeddings directly when fewer than MIN_CANDIDATES_FOR_EMBEDDING (3)', async () => {
+    const text = 'productivity tools';
+    const deps = makeEmbeddingDeps({
+      getTextContent: () => text,
+      embed: async (texts) => {
+        return texts.map((_, i) => makeEmbeddingVector(i));
+      },
+    });
+    const extractor = createEmbeddingPageTopicExtractor(deps);
+    const clusters = await extractor.extractTopicClusters();
+
+    expect(clusters.length).toBe(2);
+    expect(clusters.some((c) => c.label === 'productivity')).toBe(true);
+    expect(clusters.some((c) => c.label === 'tools')).toBe(true);
+    
+    // Each should have 384-dim embedding
+    for (const cluster of clusters) {
+      expect(cluster.embedding.length).toBe(384);
+    }
+  });
+
+  it('clusters similar candidates and returns representatives', async () => {
+    const text = 'machine learning cooking machine learning cooking';
+    const deps = makeEmbeddingDeps({
+      getTextContent: () => text,
+      embed: async (texts) => {
+        return texts.map((t) => {
+          if (t === 'machine' || t === 'learning') return makeEmbeddingVector(1);
+          if (t === 'cooking') return makeEmbeddingVector(100);
+          return makeEmbeddingVector(0);
+        });
+      },
+    });
+    const extractor = createEmbeddingPageTopicExtractor(deps);
+    const clusters = await extractor.extractTopicClusters();
+
+    // "machine" and "learning" should cluster together (similar vectors)
+    // "cooking" should be separate (distant vector)
+    // Result should have fewer than 3 clusters
+    expect(clusters.length).toBeLessThan(3);
+    expect(clusters.length).toBeGreaterThan(0);
+  });
+
+  it('embed failure returns empty array', async () => {
+    const text = 'machine learning productivity';
+    const deps = makeEmbeddingDeps({
+      getTextContent: () => text,
+      embed: async (_texts) => {
+        throw new Error('embedding service unavailable');
+      },
+    });
+    const extractor = createEmbeddingPageTopicExtractor(deps);
+    const clusters = await extractor.extractTopicClusters();
+
+    expect(clusters).toEqual([]);
+  });
+
+  it('existing extractTopics() behavior unchanged', async () => {
+    const text = 'machine learning cooking machine learning cooking';
+    const deps = makeEmbeddingDeps({
+      getTextContent: () => text,
+      embed: async (texts) => {
+        return texts.map((t) => {
+          if (t === 'machine' || t === 'learning') return makeEmbeddingVector(1);
+          if (t === 'cooking') return makeEmbeddingVector(100);
+          return makeEmbeddingVector(0);
+        });
+      },
+    });
+    const extractor = createEmbeddingPageTopicExtractor(deps);
+    const topics = await extractor.extractTopics();
+
+    // Should still return string array
+    expect(Array.isArray(topics)).toBe(true);
+    expect(topics.every((t) => typeof t === 'string')).toBe(true);
+    expect(topics.length).toBeGreaterThan(0);
+  });
+});

@@ -430,7 +430,7 @@ export async function getScorerCheckpoint(): Promise<
 }
 
 export async function setScorerCheckpoint(
-  checkpoint: { batchIndex: number; scored: ScoredCandidate[] },
+  checkpoint: { batchIndex: number; scored: ScoredCandidate[]; version?: number },
 ): Promise<void> {
   await scorerCheckpoint.setValue(checkpoint);
 }

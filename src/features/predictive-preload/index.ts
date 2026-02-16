@@ -107,11 +107,6 @@ function renderBubble(element: HTMLDivElement): void {
     title.style.cssText = 'font-size: 14px; font-weight: 700; color: #13233a; margin-bottom: 4px;';
     title.textContent = item.prediction.title;
 
-    const summary = document.createElement('div');
-    summary.setAttribute('data-role', 'item-summary');
-    summary.style.cssText = 'font-size: 12px; line-height: 1.35; color: #31435f; margin-bottom: 6px;';
-    summary.textContent = item.summary;
-
     const actions = document.createElement('div');
     actions.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 10px;';
 
@@ -138,7 +133,13 @@ function renderBubble(element: HTMLDivElement): void {
     actions.appendChild(openBtn);
     actions.appendChild(dismissBtn);
     itemEl.appendChild(title);
-    itemEl.appendChild(summary);
+    if (item.summary) {
+      const summary = document.createElement('div');
+      summary.setAttribute('data-role', 'item-summary');
+      summary.style.cssText = 'font-size: 12px; line-height: 1.35; color: #31435f; margin-bottom: 6px;';
+      summary.textContent = item.summary;
+      itemEl.appendChild(summary);
+    }
     itemEl.appendChild(actions);
     itemsContainer.appendChild(itemEl);
   });

@@ -24,7 +24,7 @@ import { OpenAiCompatibleClient } from '../infra/llm/client.ts';
 import { TokenCounter } from '../infra/llm/token-counter.ts';
 import { SignalCollector } from '../infra/recommendation/signal-collector.ts';
 import { UserEmbeddingBuilder, type TopicVector } from '../infra/recommendation/user-embedding.ts';
-import { CandidateGenerator, type Candidate } from '../infra/recommendation/candidate-gen.ts';
+import { CandidateGenerator } from '../infra/recommendation/candidate-gen.ts';
 import { RecommendationScorer, type ScoredCandidate } from '../infra/recommendation/scorer.ts';
 import { RecommendationFilter } from '../infra/recommendation/filter.ts';
 import { RecommendationPipeline } from '../infra/recommendation/pipeline.ts';
@@ -267,13 +267,11 @@ describe('integration flows', () => {
       similarityThreshold: 0.25,
     });
 
-    let scorerCheckpoint: { batchIndex: number; scored: ScoredCandidate[] } | undefined;
+    let scorerCheckpoint: { batchIndex: number; scored: ScoredCandidate[]; version?: number } | undefined;
     const scorer = new RecommendationScorer({
       getUserEmbedding: mock(async () => embedding),
-      batchLlmScore: mock(async (candidates: Candidate[]) =>
-        candidates.map((candidate) => (candidate.domain === 'focus.dev' ? 0.95 : 0.2))),
-      checkpoint: mock(async (batchIndex: number, scored: ScoredCandidate[]) => {
-        scorerCheckpoint = { batchIndex, scored };
+      checkpoint: mock(async (batchIndex: number, scored: ScoredCandidate[], version: number) => {
+        scorerCheckpoint = { batchIndex, scored, version };
       }),
       getCheckpoint: mock(async () => scorerCheckpoint),
     });

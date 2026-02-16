@@ -2,7 +2,7 @@ import type { Prediction } from './predictor.ts';
 
 export interface BubbleItem {
   prediction: Prediction;
-  summary: string;
+  summary?: string;
 }
 
 export interface BubbleState {

@@ -227,7 +227,9 @@ describe('PreSummarizer', () => {
 
     expect(result.some((s) => s.url === 'https://example.com/d')).toBe(false);
     expect(result.some((s) => s.url === 'https://example.com/e')).toBe(false);
-    expect(deps.fetchAndExtract).toHaveBeenCalledTimes(3);
+    expect(result.some((s) => s.url === 'https://example.com/b')).toBe(false);
+    expect(result.some((s) => s.url === 'https://example.com/c')).toBe(false);
+    expect(deps.fetchAndExtract).toHaveBeenCalledTimes(1);
   });
 
   it('filters out predictions with negative confidence', async () => {
@@ -242,21 +244,19 @@ describe('PreSummarizer', () => {
     expect(result[0]!.url).toBe('https://example.com/pos');
   });
 
-  it('rate-limits to top 3 predictions', async () => {
+  it('rate-limits to top 1 prediction', async () => {
     const result = await preSummarizer.preSummarize(predictions);
 
-    expect(result).toHaveLength(3);
+    expect(result).toHaveLength(1);
     expect(result.map((s) => s.url)).toEqual([
       'https://example.com/a',
-      'https://example.com/b',
-      'https://example.com/c',
     ]);
-    expect(deps.fetchAndExtract).toHaveBeenCalledTimes(3);
+    expect(deps.fetchAndExtract).toHaveBeenCalledTimes(1);
   });
 
   it('handles fetch failure gracefully and skips that prediction', async () => {
     deps.fetchAndExtract = mock(async (url: string) => {
-      if (url === 'https://example.com/a') {
+      if (url === 'https://example.com/b') {
         throw new Error('network failure');
       }
       return `# ${url}`;
@@ -269,7 +269,7 @@ describe('PreSummarizer', () => {
     ]);
 
     expect(result).toHaveLength(1);
-    expect(result[0]!.url).toBe('https://example.com/b');
+    expect(result[0]!.url).toBe('https://example.com/a');
   });
 });
 
@@ -402,6 +402,19 @@ describe('UpNextBubbleController', () => {
     expect(state().visible).toBe(true);
     expect(state().items).toHaveLength(1);
     expect(state().items[0]!.prediction.url).toBe('https://example.com/b');
+  });
+
+  it('accepts items without summary', () => {
+    const items: BubbleItem[] = [
+      { prediction: predA, summary: 'Summary A' },
+      { prediction: predB },
+    ];
+    controller.show(items);
+
+    expect(state().visible).toBe(true);
+    expect(state().items).toHaveLength(2);
+    expect(state().items[0]!.summary).toBe('Summary A');
+    expect(state().items[1]!.summary).toBeUndefined();
   });
 });
 
