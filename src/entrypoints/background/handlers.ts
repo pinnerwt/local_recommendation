@@ -338,6 +338,7 @@ export interface BackgroundHandlerDeps {
 }
 
 const ENGAGEMENT_BUFFER_KEY = 'engagement_event_buffer';
+const CUSUM_STATE_KEY = 'cusum_detector_state';
 const FETCH_TAB_TIMEOUT_MS = 10_000;
 
 export interface BackgroundHandlerDepsResult {
@@ -373,6 +374,13 @@ export function createBackgroundHandlerDeps(): BackgroundHandlerDepsResult {
     },
     persistBuffer: async (events) => {
       await chrome.storage.local.set({ [ENGAGEMENT_BUFFER_KEY]: events });
+    },
+    getCusumState: async () => {
+      const result = await chrome.storage.local.get(CUSUM_STATE_KEY);
+      return result[CUSUM_STATE_KEY] as { gPlus: number; gMinus: number } | undefined;
+    },
+    persistCusumState: async (state) => {
+      await chrome.storage.local.set({ [CUSUM_STATE_KEY]: state });
     },
   });
 

@@ -11,10 +11,12 @@ describe('PreferenceBatchProcessor', () => {
     adjustWeightCalls: Array<{ topic: string; delta: number }>;
     persistedBuffer: EngagementEvent[];
     clearBufferCallCount: { count: number };
+    cusumState: { gPlus: number; gMinus: number } | undefined;
   } {
     const adjustWeightCalls: Array<{ topic: string; delta: number }> = [];
     const persistedBuffer: EngagementEvent[] = [];
     const clearBufferCallCount = { count: 0 };
+    let cusumState: { gPlus: number; gMinus: number } | undefined = undefined;
 
     const deps: PreferenceBatchDeps = {
       adjustWeight: mock(async (topic: string, delta: number) => {
@@ -29,9 +31,13 @@ describe('PreferenceBatchProcessor', () => {
         persistedBuffer.length = 0;
         persistedBuffer.push(...events);
       }),
+      getCusumState: mock(async () => cusumState ? { ...cusumState } : undefined),
+      persistCusumState: mock(async (state: { gPlus: number; gMinus: number }) => {
+        cusumState = { ...state };
+      }),
     };
 
-    return { deps, adjustWeightCalls, persistedBuffer, clearBufferCallCount };
+    return { deps, adjustWeightCalls, persistedBuffer, clearBufferCallCount, cusumState };
   }
 
   describe('buffer()', () => {
@@ -376,6 +382,132 @@ describe('PreferenceBatchProcessor', () => {
       expect(deps.getBufferedEvents).toHaveBeenCalled();
       expect(adjustWeightCalls).toHaveLength(1);
       expect(adjustWeightCalls[0]).toEqual({ topic: 'tech', delta: 1.0 });
+    });
+  });
+
+  describe('CUSUM integration', () => {
+    it('normal mixed signals do NOT trigger CUSUM boost', async () => {
+      const { deps, adjustWeightCalls } = createMockDeps();
+      const processor = createPreferenceBatchProcessor(deps);
+
+      // Alternate positive/negative events
+      const events: EngagementEvent[] = [
+        { type: 'positive', topics: ['tech'], url: 'https://example.com/1', timestamp: Date.now() },
+        { type: 'negative', topics: ['sports'], url: 'https://example.com/2', timestamp: Date.now() },
+        { type: 'positive', topics: ['ai'], url: 'https://example.com/3', timestamp: Date.now() },
+        { type: 'negative', topics: ['news'], url: 'https://example.com/4', timestamp: Date.now() },
+        { type: 'positive', topics: ['ml'], url: 'https://example.com/5', timestamp: Date.now() },
+      ];
+
+      for (const event of events) {
+        await processor.buffer(event);
+      }
+
+      await processor.process();
+
+      // All deltas should be standard ±1.0 (no boosting)
+      expect(adjustWeightCalls).toHaveLength(5);
+      expect(adjustWeightCalls[0]).toEqual({ topic: 'tech', delta: 1.0 });
+      expect(adjustWeightCalls[1]).toEqual({ topic: 'sports', delta: -1.0 });
+      expect(adjustWeightCalls[2]).toEqual({ topic: 'ai', delta: 1.0 });
+      expect(adjustWeightCalls[3]).toEqual({ topic: 'news', delta: -1.0 });
+      expect(adjustWeightCalls[4]).toEqual({ topic: 'ml', delta: 1.0 });
+    });
+
+    it('sustained positive burst triggers CUSUM boost', async () => {
+      const { deps, adjustWeightCalls } = createMockDeps();
+      const processor = createPreferenceBatchProcessor(deps);
+
+      // 12 consecutive positive events
+      const events: EngagementEvent[] = [];
+      for (let i = 0; i < 12; i++) {
+        events.push({
+          type: 'positive',
+          topics: [`topic${i}`],
+          url: `https://example.com/${i}`,
+          timestamp: Date.now(),
+        });
+      }
+
+      for (const event of events) {
+        await processor.buffer(event);
+      }
+
+      await processor.process();
+
+      expect(adjustWeightCalls).toHaveLength(12);
+
+      // Check that some deltas are boosted (2.0 instead of 1.0)
+      const boostedCalls = adjustWeightCalls.filter(call => call.delta === 2.0);
+      expect(boostedCalls.length).toBeGreaterThan(0);
+
+      // First few should be 1.0, later ones should be 2.0
+      const firstFewDeltas = adjustWeightCalls.slice(0, 8).map(c => c.delta);
+      const lastFewDeltas = adjustWeightCalls.slice(8).map(c => c.delta);
+      
+      // First few should all be 1.0
+      expect(firstFewDeltas.every(d => d === 1.0)).toBe(true);
+      
+      // Last few should all be 2.0 (boosted)
+      expect(lastFewDeltas.every(d => d === 2.0)).toBe(true);
+    });
+
+    it('CUSUM state persisted after batch processing', async () => {
+      const { deps } = createMockDeps();
+      const processor = createPreferenceBatchProcessor(deps);
+
+      const event: EngagementEvent = {
+        type: 'positive',
+        topics: ['tech'],
+        url: 'https://example.com',
+        timestamp: Date.now(),
+      };
+
+      await processor.buffer(event);
+      await processor.process();
+
+      // persistCusumState should have been called
+      expect(deps.persistCusumState).toHaveBeenCalled();
+    });
+
+    it('CUSUM state loaded on startup (cold start with existing state)', async () => {
+      const mockDeps = createMockDeps();
+      
+      // Pre-set CUSUM state
+      mockDeps.cusumState = { gPlus: 2.5, gMinus: 0.0 };
+      
+      const processor = createPreferenceBatchProcessor(mockDeps.deps);
+
+      const event: EngagementEvent = {
+        type: 'positive',
+        topics: ['tech'],
+        url: 'https://example.com',
+        timestamp: Date.now(),
+      };
+
+      await processor.buffer(event);
+      await processor.process();
+
+      // getCusumState should have been called
+      expect(mockDeps.deps.getCusumState).toHaveBeenCalled();
+    });
+
+    it('undefined CUSUM state on cold start handled gracefully', async () => {
+      const { deps } = createMockDeps();
+      
+      const processor = createPreferenceBatchProcessor(deps);
+
+      const event: EngagementEvent = {
+        type: 'positive',
+        topics: ['tech'],
+        url: 'https://example.com',
+        timestamp: Date.now(),
+      };
+
+      await processor.buffer(event);
+      await processor.process();
+      
+      expect(deps.persistCusumState).toHaveBeenCalled();
     });
   });
 });

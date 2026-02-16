@@ -1,3 +1,5 @@
+import { createCUSUMDetector } from './cusum-detector.ts';
+
 export interface EngagementEvent {
   type: 'positive' | 'negative';
   topics: string[];
@@ -10,6 +12,8 @@ export interface PreferenceBatchDeps {
   getBufferedEvents: () => Promise<EngagementEvent[]>;
   clearBuffer: () => Promise<void>;
   persistBuffer: (events: EngagementEvent[]) => Promise<void>;
+  getCusumState: () => Promise<{ gPlus: number; gMinus: number } | undefined>;
+  persistCusumState: (state: { gPlus: number; gMinus: number }) => Promise<void>;
 }
 
 export interface PreferenceBatchProcessor {
@@ -46,11 +50,21 @@ export function createPreferenceBatchProcessor(
       return;
     }
 
+    const cusum = createCUSUMDetector({ threshold: 4.0, drift: 0.5 });
+    const savedState = await deps.getCusumState();
+    if (savedState) cusum.loadState(savedState);
+
+    let boosted = false;
     let processedCount = 0;
 
     try {
       for (const event of inMemoryBuffer) {
-        const delta = event.type === 'positive' ? 1.0 : -1.0;
+        const baseDelta = event.type === 'positive' ? 1.0 : -1.0;
+        
+        const changeDetected = cusum.update(baseDelta);
+        if (changeDetected) boosted = true;
+        
+        const delta = boosted ? baseDelta * 2.0 : baseDelta;
 
         for (const topic of event.topics) {
           await deps.adjustWeight(topic, delta);
@@ -66,6 +80,8 @@ export function createPreferenceBatchProcessor(
       inMemoryBuffer = remainingEvents;
       await deps.persistBuffer(remainingEvents);
       throw error;
+    } finally {
+      await deps.persistCusumState(cusum.getState());
     }
   }
 
