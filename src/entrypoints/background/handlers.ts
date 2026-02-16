@@ -334,6 +334,7 @@ export interface BackgroundHandlerDeps {
   getTopicPreferences: () => Promise<Record<string, number>>;
   scoreTopics: (topics: string[]) => Promise<number>;
   bufferEngagementEvent: (event: { type: 'positive' | 'negative'; topics: string[]; url: string; timestamp: number }) => Promise<void>;
+  embedTexts: (texts: string[]) => Promise<number[][]>;
   fetchPageViaTab: (url: string) => Promise<{ content: string } | null>;
 }
 
@@ -436,6 +437,7 @@ export function createBackgroundHandlerDeps(): BackgroundHandlerDepsResult {
     getTopicPreferences: () => topicStore.getPreferenceProfile(),
     scoreTopics: (topics) => topicStore.score(topics),
     bufferEngagementEvent: (event) => batchProcessor.buffer(event),
+    embedTexts: (texts) => embedder.embed(texts),
     fetchPageViaTab: async (url) => {
       const trimmed = url?.trim();
       if (!trimmed || (!trimmed.startsWith('http://') && !trimmed.startsWith('https://'))) {
@@ -924,6 +926,10 @@ export function registerMessageHandlers(
       url: data.url,
       timestamp: Date.now(),
     });
+  });
+
+  register('embedTexts', async ({ data }) => {
+    return deps.embedTexts(data.texts);
   });
 
   register('fetchPageViaTab', async ({ data }) => {

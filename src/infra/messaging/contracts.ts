@@ -185,6 +185,7 @@ export interface ProtocolMap {
   getTopicPreferences(): Record<string, number>;
   scoreTopics(data: { topics: string[] }): number;
   bufferEngagementEvent(data: { type: 'positive' | 'negative'; topics: string[]; url: string }): void;
+  embedTexts(data: { texts: string[] }): number[][];
   fetchPageViaTab(data: { url: string }): { content: string } | null;
 }
 
