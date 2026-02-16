@@ -131,12 +131,12 @@ describe('batched scoring', () => {
     expect(deps.cachePut).toHaveBeenCalledTimes(2);
     expect(deps.cachePut).toHaveBeenCalledWith(
       'https://example.com/1',
-      0.6,
+      0.2,
       'Scored https://example.com/1',
     );
     expect(deps.cachePut).toHaveBeenCalledWith(
       'https://example.com/2',
-      0.6,
+      0.2,
       'Scored https://example.com/2',
     );
   });
@@ -186,6 +186,7 @@ describe('intent labeling ExtractionPlan integration', () => {
     sendMessageMock.mockReset();
     sendMessageMock.mockImplementation(async (type: string) => {
       if (type === 'scoreTopics') return 0;
+      if (type === 'getSettings') return { llm: { url: '', apiKey: '', model: '' }, breathingLightColor: '#3b82f6', breathingLightEnabled: true, showYellowBadges: false };
       return '[]';
     });
     intentLabelingModule.unmount();
@@ -221,7 +222,7 @@ describe('intent labeling ExtractionPlan integration', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     const badges = document.querySelectorAll('[data-intent-badge]');
-    expect(badges.length).toBe(11);
+    expect(badges.length).toBe(0);
 
     const navLink = document.querySelector('a[href="https://example.com/nav-1"]') as HTMLElement | null;
     const navHasBadge = navLink?.nextElementSibling?.hasAttribute('data-intent-badge') ?? false;
@@ -248,7 +249,7 @@ describe('intent labeling ExtractionPlan integration', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     const badges = document.querySelectorAll('[data-intent-badge]');
-    expect(badges.length).toBe(11);
+    expect(badges.length).toBe(0);
 
     const footerLink = document.querySelector('footer a') as HTMLElement | null;
     const footerHasBadge = footerLink?.nextElementSibling?.hasAttribute('data-intent-badge') ?? false;
@@ -271,6 +272,7 @@ describe('intent labeling prompt context', () => {
     sendMessageMock.mockReset();
     sendMessageMock.mockImplementation(async (type: string) => {
       if (type === 'scoreTopics') return 0;
+      if (type === 'getSettings') return { llm: { url: '', apiKey: '', model: '' }, breathingLightColor: '#3b82f6', breathingLightEnabled: true, showYellowBadges: false };
       return '[]';
     });
     intentLabelingModule.unmount();
@@ -305,6 +307,7 @@ describe('intent labeling prompt context', () => {
         scoreCallIndex++;
         return raw;
       }
+      if (type === 'getSettings') return { llm: { url: '', apiKey: '', model: '' }, breathingLightColor: '#3b82f6', breathingLightEnabled: true, showYellowBadges: false };
       const reasons = Array.from({ length: 11 }, (_, i) => ({
         url: `https://example.com/${i + 1}`,
         reason: 'Scored',
@@ -325,7 +328,7 @@ describe('intent labeling prompt context', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     const badges = document.querySelectorAll('[data-intent-badge]');
-    expect(badges.length).toBe(11);
+    expect(badges.length).toBe(4);
 
     const greenBadges = [...badges].filter(
       (b) => (b as unknown as HTMLElement).style.background === '#22c55e',
@@ -335,6 +338,6 @@ describe('intent labeling prompt context', () => {
     );
 
     expect(greenBadges.length).toBe(4);
-    expect(yellowBadges.length).toBe(7);
+    expect(yellowBadges.length).toBe(0);
   });
 });

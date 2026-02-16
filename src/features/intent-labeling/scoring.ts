@@ -100,8 +100,7 @@ export async function scoreLinks(
     const scored: Array<{ url: string; text: string; score: number }> = [];
     for (const link of batch) {
       const raw = await deps.scoreText(link.text);
-      const normalized = (raw + 1) / 2;
-      scored.push({ url: link.url, text: link.text, score: normalized });
+      scored.push({ url: link.url, text: link.text, score: raw });
     }
 
     const reasons = await deps.generateReasons(scored);

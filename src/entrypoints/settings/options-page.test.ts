@@ -16,6 +16,7 @@ function createMockSendMessage() {
           llm: { url: 'https://api.openai.com/v1', apiKey: 'sk-test', model: 'gpt-4o' },
           breathingLightColor: '#4A90D9',
           breathingLightEnabled: true,
+          showYellowBadges: false,
         };
       case 'getFeatureToggles':
         return {
@@ -78,9 +79,9 @@ function createMockSendMessage() {
 }
 
 describe('SECTION_DEFINITIONS', () => {
-  it('defines exactly 9 sections', () => {
-    expect(SECTION_DEFINITIONS).toHaveLength(9);
-  });
+   it('defines exactly 10 sections', () => {
+     expect(SECTION_DEFINITIONS).toHaveLength(10);
+   });
 
   it('each section has id and title', () => {
     for (const section of SECTION_DEFINITIONS) {
@@ -91,32 +92,34 @@ describe('SECTION_DEFINITIONS', () => {
     }
   });
 
-  it('includes all required sections in order', () => {
-    const ids = SECTION_DEFINITIONS.map((s) => s.id);
-    expect(ids).toEqual([
-      'subscription',
-      'llm-config',
-      'feature-toggles',
-      'domain-filter',
-      'breathing-light',
-      'extraction-plans',
-      'token-usage',
-      'data-management',
-      'developer',
-    ]);
-  });
+   it('includes all required sections in order', () => {
+     const ids = SECTION_DEFINITIONS.map((s) => s.id);
+     expect(ids).toEqual([
+       'subscription',
+       'llm-config',
+       'feature-toggles',
+       'intent-labeling',
+       'domain-filter',
+       'breathing-light',
+       'extraction-plans',
+       'token-usage',
+       'data-management',
+       'developer',
+     ]);
+   });
 
-  it('section titles are human-readable', () => {
-    const titles = SECTION_DEFINITIONS.map((s) => s.title);
-    expect(titles).toContain('Subscription');
-    expect(titles).toContain('LLM Configuration');
-    expect(titles).toContain('Feature Toggles');
-    expect(titles).toContain('Domain Filter');
-    expect(titles).toContain('Breathing Light');
-    expect(titles).toContain('Extraction Plans');
-    expect(titles).toContain('Token Usage');
-    expect(titles).toContain('Data Management');
-  });
+   it('section titles are human-readable', () => {
+     const titles = SECTION_DEFINITIONS.map((s) => s.title);
+     expect(titles).toContain('Subscription');
+     expect(titles).toContain('LLM Configuration');
+     expect(titles).toContain('Feature Toggles');
+     expect(titles).toContain('Intent Labeling');
+     expect(titles).toContain('Domain Filter');
+     expect(titles).toContain('Breathing Light');
+     expect(titles).toContain('Extraction Plans');
+     expect(titles).toContain('Token Usage');
+     expect(titles).toContain('Data Management');
+   });
 });
 
 describe('FEATURE_LABELS', () => {
@@ -219,15 +222,28 @@ describe('createSectionDeps', () => {
     expect(mockSend).toHaveBeenCalledWith('getSettings');
   });
 
-  it('creates breathing-light deps that save color', async () => {
-    const deps = createSectionDeps('breathing-light', mockSend);
-    await deps.saveColor('#FF0000');
-    expect(mockSend).toHaveBeenCalledWith('updateSettings', {
-      breathingLightColor: '#FF0000',
-    });
-  });
+   it('creates breathing-light deps that save color', async () => {
+     const deps = createSectionDeps('breathing-light', mockSend);
+     await deps.saveColor('#FF0000');
+     expect(mockSend).toHaveBeenCalledWith('updateSettings', {
+       breathingLightColor: '#FF0000',
+     });
+   });
 
-  it('creates extraction-plans deps with load, save, delete', () => {
+   it('creates intent-labeling deps that load showYellowBadges from getSettings', async () => {
+     const deps = createSectionDeps('intent-labeling', mockSend);
+     const showYellow = await deps.loadShowYellow();
+     expect(showYellow).toBe(false);
+     expect(mockSend).toHaveBeenCalledWith('getSettings');
+   });
+
+   it('creates intent-labeling deps that save showYellowBadges via updateSettings', async () => {
+     const deps = createSectionDeps('intent-labeling', mockSend);
+     await deps.saveShowYellow(true);
+     expect(mockSend).toHaveBeenCalledWith('updateSettings', { showYellowBadges: true });
+   });
+
+   it('creates extraction-plans deps with load, save, delete', () => {
     const deps = createSectionDeps('extraction-plans', mockSend);
     expect(typeof deps.loadPlans).toBe('function');
     expect(typeof deps.savePlan).toBe('function');
@@ -291,20 +307,21 @@ describe('section collapsibility', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('all section IDs are valid SectionId type values', () => {
-    const validIds: SectionId[] = [
-      'subscription',
-      'llm-config',
-      'feature-toggles',
-      'domain-filter',
-      'breathing-light',
-      'extraction-plans',
-      'token-usage',
-      'data-management',
-      'developer',
-    ];
-    for (const section of SECTION_DEFINITIONS) {
-      expect(validIds).toContain(section.id);
-    }
-  });
+   it('all section IDs are valid SectionId type values', () => {
+     const validIds: SectionId[] = [
+       'subscription',
+       'llm-config',
+       'feature-toggles',
+       'intent-labeling',
+       'domain-filter',
+       'breathing-light',
+       'extraction-plans',
+       'token-usage',
+       'data-management',
+       'developer',
+     ];
+     for (const section of SECTION_DEFINITIONS) {
+       expect(validIds).toContain(section.id);
+     }
+   });
 });

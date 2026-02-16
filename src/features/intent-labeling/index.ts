@@ -15,8 +15,6 @@ let cachedParagraphs: string[] | null = null;
 const BADGE_HEX_BY_COLOR: Record<BadgeColor, string> = {
   green: '#22c55e',
   yellow: '#eab308',
-  red: '#ef4444',
-  grey: '#9ca3af',
 };
 
 function isMainContentLink(anchor: HTMLAnchorElement): boolean {
@@ -25,12 +23,12 @@ function isMainContentLink(anchor: HTMLAnchorElement): boolean {
   );
 }
 
-function createBadgeElement(documentRef: Document): HTMLSpanElement {
+function createBadgeElement(documentRef: Document, color: string): HTMLSpanElement {
   const badge = documentRef.createElement('span');
   badge.setAttribute(INTENT_BADGE_ATTR, 'true');
   badge.style.cssText =
-    'display:inline-block;width:8px;height:8px;border-radius:50%;background:#9ca3af;margin-left:4px;vertical-align:middle;cursor:help;';
-  badge.title = 'Analyzing relevance...';
+    `display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};margin-left:4px;vertical-align:middle;cursor:help;`;
+  badge.title = '';
   return badge;
 }
 
@@ -120,46 +118,63 @@ const intentLabelingModule: FeatureModule = {
 
     const links = toScoringLinks(anchors);
     const linkElementByUrl = new Map<string, HTMLElement>();
-    const badgeByUrl = new Map<string, HTMLSpanElement>();
 
     for (const anchor of anchors) {
       linkElementByUrl.set(anchor.href, anchor);
-      const badge = createBadgeElement(document);
-      badgeByUrl.set(anchor.href, badge);
-      anchor.parentNode?.insertBefore(badge, anchor.nextSibling);
     }
 
-    const deps: ScoringDeps = {
-      scoreText: async (text) => {
-        const result = await sendMessage('scoreTopics', { topics: [text] });
-        return result;
-      },
-      generateReasons,
-      cacheGet: async (url) => cache.get(url),
-      cachePut: async (url, score, reason) => {
-        cache.set(url, { score, reason });
-      },
-    };
+    const badgeByUrl = new Map<string, HTMLSpanElement>();
 
-    void scoreLinks(links, deps, { batchSize: 15 }, (progress) => {
-      for (const item of progress.items) {
-        if (item.score === null) {
-          continue;
+    void (async () => {
+      const settings = await sendMessage('getSettings');
+      const showYellow = settings.showYellowBadges;
+
+      const deps: ScoringDeps = {
+        scoreText: async (text) => {
+          const result = await sendMessage('scoreTopics', { topics: [text] });
+          return result;
+        },
+        generateReasons,
+        cacheGet: async (url) => cache.get(url),
+        cachePut: async (url, score, reason) => {
+          cache.set(url, { score, reason });
+        },
+      };
+
+      void scoreLinks(links, deps, { batchSize: 15 }, (progress) => {
+        for (const item of progress.items) {
+          if (item.score === null) {
+            continue;
+          }
+
+          const color = getBadgeColor(item.score);
+          if (color === null) {
+            continue;
+          }
+
+          if (color === 'yellow' && !showYellow) {
+            continue;
+          }
+
+          if (!linkElementByUrl.has(item.url)) {
+            continue;
+          }
+
+          let badge = badgeByUrl.get(item.url);
+          if (!badge) {
+            const anchor = linkElementByUrl.get(item.url);
+            if (!anchor) continue;
+            badge = createBadgeElement(document, BADGE_HEX_BY_COLOR[color]);
+            badgeByUrl.set(item.url, badge);
+            anchor.parentNode?.insertBefore(badge, anchor.nextSibling);
+          } else {
+            badge.style.background = BADGE_HEX_BY_COLOR[color];
+          }
+
+          badge.title = getBadgeTooltip(item.score, item.reason);
         }
-
-        if (!linkElementByUrl.has(item.url)) {
-          continue;
-        }
-
-        const badge = badgeByUrl.get(item.url);
-        if (!badge) {
-          continue;
-        }
-
-        badge.style.background = BADGE_HEX_BY_COLOR[getBadgeColor(item.score)];
-        badge.title = getBadgeTooltip(item.score, item.reason);
-      }
-    });
+      });
+    })();
   },
   unmount: () => {
     const badges = document.querySelectorAll(`[${INTENT_BADGE_ATTR}]`);

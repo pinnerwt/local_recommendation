@@ -178,65 +178,104 @@ function LlmConfigUI() {
 }
 
 function FeatureTogglesUI() {
-  const controllerRef = useRef(
-    createFeatureTogglesSection(createSectionDeps('feature-toggles', sendMessage)),
-  );
-  const [toggles, setToggles] = useState<Record<FeatureId, boolean>>(controllerRef.current.getToggles());
-  const [subscriptionStatus, setSubscriptionStatus] = useState<SubscriptionStatus | null>(null);
+   const controllerRef = useRef(
+     createFeatureTogglesSection(createSectionDeps('feature-toggles', sendMessage)),
+   );
+   const [toggles, setToggles] = useState<Record<FeatureId, boolean>>(controllerRef.current.getToggles());
+   const [subscriptionStatus, setSubscriptionStatus] = useState<SubscriptionStatus | null>(null);
 
-  useEffect(() => {
-    void (async () => {
-      const [loadedToggles, status] = await Promise.all([
-        controllerRef.current.load(),
-        sendMessage('getSubscriptionStatus'),
-      ]);
-      setToggles(loadedToggles);
-      setSubscriptionStatus(status);
-    })();
-  }, []);
+   useEffect(() => {
+     void (async () => {
+       const [loadedToggles, status] = await Promise.all([
+         controllerRef.current.load(),
+         sendMessage('getSubscriptionStatus'),
+       ]);
+       setToggles(loadedToggles);
+       setSubscriptionStatus(status);
+     })();
+   }, []);
 
-  return (
-    <div style={styles.fieldGroup}>
-      {ALL_FEATURES.map((feature) => {
-        const isPremiumFeature = (PREMIUM_FEATURES as readonly string[]).includes(feature.id);
-        const isLocked = isPremiumFeature && subscriptionStatus?.tier === 'free';
+   return (
+     <div style={styles.fieldGroup}>
+       {ALL_FEATURES.map((feature) => {
+         const isPremiumFeature = (PREMIUM_FEATURES as readonly string[]).includes(feature.id);
+         const isLocked = isPremiumFeature && subscriptionStatus?.tier === 'free';
 
-        return (
-          <div key={feature.id} style={styles.toggleRow}>
-            <span style={{ ...styles.toggleLabel, color: isLocked ? '#9ca3af' : '#374151' }}>
-              {FEATURE_LABELS[feature.id]} {isLocked ? '🔒' : ''}
-            </span>
-            <button
-              type="button"
-              onClick={async () => {
-                if (isLocked) return;
-                const next = !toggles[feature.id];
-                await controllerRef.current.toggle(feature.id, next);
-                setToggles(controllerRef.current.getToggles());
-              }}
-              disabled={isLocked}
-              style={{
-                ...styles.toggle,
-                backgroundColor: toggles[feature.id] ? '#3b82f6' : '#9ca3af',
-                opacity: isLocked ? 0.5 : 1,
-                cursor: isLocked ? 'not-allowed' : 'pointer',
-              }}
-            >
-              <span
-                style={{
-                  ...styles.toggleKnob,
-                  transform: toggles[feature.id] ? 'translateX(18px)' : 'translateX(2px)',
-                }}
-              />
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+         return (
+           <div key={feature.id} style={styles.toggleRow}>
+             <span style={{ ...styles.toggleLabel, color: isLocked ? '#9ca3af' : '#374151' }}>
+               {FEATURE_LABELS[feature.id]} {isLocked ? '🔒' : ''}
+             </span>
+             <button
+               type="button"
+               onClick={async () => {
+                 if (isLocked) return;
+                 const next = !toggles[feature.id];
+                 await controllerRef.current.toggle(feature.id, next);
+                 setToggles(controllerRef.current.getToggles());
+               }}
+               disabled={isLocked}
+               style={{
+                 ...styles.toggle,
+                 backgroundColor: toggles[feature.id] ? '#3b82f6' : '#9ca3af',
+                 opacity: isLocked ? 0.5 : 1,
+                 cursor: isLocked ? 'not-allowed' : 'pointer',
+               }}
+             >
+               <span
+                 style={{
+                   ...styles.toggleKnob,
+                   transform: toggles[feature.id] ? 'translateX(18px)' : 'translateX(2px)',
+                 }}
+               />
+             </button>
+           </div>
+         );
+       })}
+     </div>
+   );
+ }
 
-function DomainFilterUI() {
+ function IntentLabelingUI() {
+   const controllerRef = useRef(createSectionDeps('intent-labeling', sendMessage));
+   const [showYellow, setShowYellow] = useState(false);
+
+   useEffect(() => {
+     void controllerRef.current.loadShowYellow().then(setShowYellow);
+   }, []);
+
+   return (
+     <div style={styles.fieldGroup}>
+       <div style={styles.toggleRow}>
+         <span style={styles.toggleLabel}>Show moderate relevance badges</span>
+         <button
+           type="button"
+           onClick={async () => {
+             const next = !showYellow;
+             await controllerRef.current.saveShowYellow(next);
+             setShowYellow(next);
+           }}
+           style={{
+             ...styles.toggle,
+             backgroundColor: showYellow ? '#3b82f6' : '#9ca3af',
+           }}
+         >
+           <span
+             style={{
+               ...styles.toggleKnob,
+               transform: showYellow ? 'translateX(18px)' : 'translateX(2px)',
+             }}
+           />
+         </button>
+       </div>
+       <p style={{ fontSize: 12, color: '#6b7280', margin: '8px 0 0 0' }}>
+         When enabled, links with moderate relevance (yellow badges) are also shown. By default, only high-relevance (green) badges appear.
+       </p>
+     </div>
+   );
+ }
+
+ function DomainFilterUI() {
   const controllerRef = useRef(
     createDomainFilterSection(createSectionDeps('domain-filter', sendMessage)),
   );
@@ -972,6 +1011,7 @@ const SECTION_COMPONENTS: Record<SectionId, () => React.JSX.Element> = {
   subscription: SubscriptionSectionUI,
   'llm-config': LlmConfigUI,
   'feature-toggles': FeatureTogglesUI,
+  'intent-labeling': IntentLabelingUI,
   'domain-filter': DomainFilterUI,
   'breathing-light': BreathingLightUI,
   'extraction-plans': ExtractionPlansUI,

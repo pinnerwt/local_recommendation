@@ -4,6 +4,7 @@ import { parseHTML } from 'linkedom';
 
 const sendMessageMock = mock(async (_type: string, _data?: unknown): Promise<unknown> => {
   if (_type === 'scoreTopics') return 0;
+  if (_type === 'getSettings') return { llm: { url: '', apiKey: '', model: '' }, breathingLightColor: '#3b82f6', breathingLightEnabled: true, showYellowBadges: false };
   return '[]';
 });
 
@@ -48,16 +49,23 @@ describe('intent-labeling mount/unmount', () => {
     sendMessageMock.mockReset();
     sendMessageMock.mockImplementation(async (type: string) => {
       if (type === 'scoreTopics') return 0;
+      if (type === 'getSettings') return { llm: { url: '', apiKey: '', model: '' }, breathingLightColor: '#3b82f6', breathingLightEnabled: true, showYellowBadges: false };
       return '[]';
     });
     createDocument(0, 0);
     intentLabelingModule.unmount();
   });
 
-  it('mount() injects badges on pages with more than 10 main-content links', () => {
+  it('mount() creates badges for above-threshold links after scoring', async () => {
     const document = createDocument(12, 3);
+    sendMessageMock.mockImplementation(async (type: string) => {
+      if (type === 'scoreTopics') return 0.7;
+      if (type === 'getSettings') return { llm: { url: '', apiKey: '', model: '' }, breathingLightColor: '#3b82f6', breathingLightEnabled: true, showYellowBadges: false };
+      return JSON.stringify(Array.from({ length: 12 }, (_, i) => ({ url: `https://example.com/main-${i + 1}`, reason: 'Relevant' })));
+    });
 
     intentLabelingModule.mount(document.body);
+    await flushAsyncWork();
 
     const badges = document.querySelectorAll('[data-intent-badge="true"]');
     expect(badges).toHaveLength(12);
@@ -71,18 +79,7 @@ describe('intent-labeling mount/unmount', () => {
     expect(document.querySelectorAll('[data-intent-badge="true"]')).toHaveLength(0);
   });
 
-  it('initial badges are grey with analyzing tooltip', () => {
-    const document = createDocument(11, 0);
-
-    intentLabelingModule.mount(document.body);
-
-    const badge = document.querySelector('[data-intent-badge="true"]') as HTMLElement | null;
-    expect(badge).not.toBeNull();
-    expect(badge?.style.background).toBe('#9ca3af');
-    expect(badge?.title).toBe('Analyzing relevance...');
-  });
-
-  it('onProgress updates badge colors for green/yellow/red scores', async () => {
+  it('onProgress creates badges only for above-threshold scores', async () => {
     const document = createDocument(12, 0);
     const rawScores: Record<string, number> = {
       'main 1': 0.82,
@@ -99,6 +96,7 @@ describe('intent-labeling mount/unmount', () => {
         const topics = (data as { topics: string[] })?.topics ?? [];
         return rawScores[topics[0] ?? ''] ?? 0;
       }
+      if (type === 'getSettings') return { llm: { url: '', apiKey: '', model: '' }, breathingLightColor: '#3b82f6', breathingLightEnabled: true, showYellowBadges: false };
       return JSON.stringify(reasons);
     });
 
@@ -110,8 +108,8 @@ describe('intent-labeling mount/unmount', () => {
     const badge3 = document.querySelector('a[href="https://example.com/main-3"] + [data-intent-badge="true"]') as HTMLElement | null;
 
     expect(badge1?.style.background).toBe('#22c55e');
-    expect(badge2?.style.background).toBe('#eab308');
-    expect(badge3?.style.background).toBe('#ef4444');
+    expect(badge2).toBeNull();
+    expect(badge3).toBeNull();
   });
 
   it('badge tooltip shows relevance percentage and reason', async () => {
