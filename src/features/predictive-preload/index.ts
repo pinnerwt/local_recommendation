@@ -16,6 +16,7 @@ import {
   createUpNextBubbleController,
   type UpNextBubbleController,
 } from './up-next-bubble.ts';
+import { createContentItemTracker, type ContentItemTracker } from '../../infra/engagement/content-item-tracker.ts';
 
 const BUBBLE_ATTR = 'data-predictive-preload-bubble';
 const log = createLogger('feature:predictive-preload');
@@ -25,6 +26,7 @@ let controller: UpNextBubbleController | null = null;
 let predictor: Predictor | null = null;
 let preSummarizer: PreSummarizer | null = null;
 let activePlan: ExtractionPlan | undefined;
+let contentTracker: ContentItemTracker | null = null;
 const summaryCache = new Map<string, PreSummary>();
 
 function toDomain(url: string): string {
@@ -144,11 +146,19 @@ async function initialize(): Promise<void> {
   }
 
   try {
+    let topicPreferences: Record<string, number> | undefined;
+    try {
+      topicPreferences = await sendMessage('getTopicPreferences') as Record<string, number>;
+    } catch (e) {
+      log.error('failed to fetch topic preferences, proceeding without', e);
+    }
+
     const context: PredictionContext = {
       currentUrl: window.location.href,
       currentTitle: document.title,
       outgoingLinks: extractPrimaryLinks(activePlan),
       pageTopics: extractPageTopics(),
+      topicPreferences,
     };
 
     const predictions = await predictor.predict(context);
@@ -186,6 +196,14 @@ const predictivePreloadModule: FeatureModule = {
     controller = createUpNextBubbleController({
       onNavigate: (url) => {
         void sendMessage('openBackgroundTab', { url });
+        const state = controller?.getState();
+        if (state?.prediction) {
+          void sendMessage('bufferEngagementEvent', {
+            type: 'positive',
+            topics: extractPageTopics().slice(0, 5),
+            url: state.prediction.url,
+          });
+        }
       },
       onDismiss: (prediction) => {
         const signal: UserSignal = {
@@ -209,7 +227,7 @@ const predictivePreloadModule: FeatureModule = {
             {
               role: 'system',
               content:
-                'You are a browsing prediction engine. Given the current page context, predict 1-3 pages the user is likely to visit next. Return JSON: [{url, title, confidence}]',
+                'You are a browsing prediction engine. Given the current page context and user topic preferences, predict 1-3 pages the user is likely to visit next. Prefer topics the user has shown interest in. Return JSON: [{url, title, confidence}]',
             },
             {
               role: 'user',
@@ -218,6 +236,7 @@ const predictivePreloadModule: FeatureModule = {
                 title: context.currentTitle,
                 links: context.outgoingLinks.slice(0, 20),
                 topics: context.pageTopics,
+                topicPreferences: context.topicPreferences,
               }),
             },
           ],
@@ -249,27 +268,28 @@ const predictivePreloadModule: FeatureModule = {
           return [];
         }
       },
-      getHistory: async () => [],
     });
 
     preSummarizer = new PreSummarizer({
       fetchAndExtract: async (url) => {
+        try {
+          const result = await sendMessage('fetchPageViaTab', { url }) as { content: string } | null;
+          if (result?.content) return result.content;
+        } catch (e) {
+          log.error('fetchPageViaTab failed, falling back to URL-based summary', e);
+        }
+        return url;
+      },
+      llmSummarize: async (content, _url) => {
+        if (content.length < 20) return content;
         return sendMessage('requestCompletion', {
           messages: [
-            {
-              role: 'system',
-              content:
-                'Provide a brief 2-sentence summary of what a user would find at this URL based on its title and URL pattern.',
-            },
-            {
-              role: 'user',
-              content: url,
-            },
+            { role: 'system', content: 'Summarize this web page content in 2-3 concise sentences.' },
+            { role: 'user', content: content.slice(0, 4000) },
           ],
           featureId: 'predictive-preload',
         });
       },
-      llmSummarize: async (content, _url) => content,
       cacheGet: async (url) => summaryCache.get(url),
       cachePut: async (summary) => {
         summaryCache.set(summary.url, summary);
@@ -277,8 +297,48 @@ const predictivePreloadModule: FeatureModule = {
     });
 
     void initialize();
+
+    contentTracker = createContentItemTracker({
+      extractTopics: async (text) => {
+        try {
+          const response = await sendMessage('requestCompletion', {
+            messages: [
+              { role: 'system', content: 'Extract 3-5 semantic topic tags from this text. Return JSON array of strings.' },
+              { role: 'user', content: text.slice(0, 1000) },
+            ],
+            featureId: 'predictive-preload',
+          });
+          const parsed = JSON.parse(extractJsonFromLlm(response));
+          return Array.isArray(parsed) ? parsed.filter((t): t is string => typeof t === 'string') : [];
+        } catch {
+          return [];
+        }
+      },
+      onPositiveEngagement: (item) => {
+        if (item.topics.length > 0) {
+          void sendMessage('bufferEngagementEvent', {
+            type: 'positive',
+            topics: item.topics,
+            url: item.url ?? window.location.href,
+          });
+        }
+      },
+      onNegativeEngagement: (item) => {
+        if (item.topics.length > 0) {
+          void sendMessage('bufferEngagementEvent', {
+            type: 'negative',
+            topics: item.topics,
+            url: item.url ?? window.location.href,
+          });
+        }
+      },
+      getContentItemSelector: () => activePlan?.primaryLinkSelector ?? null,
+    });
+    contentTracker.observe();
   },
   unmount: () => {
+    contentTracker?.disconnect();
+    contentTracker = null;
     bubbleElement?.remove();
     bubbleElement = null;
     controller = null;

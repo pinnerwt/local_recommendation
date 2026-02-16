@@ -18,7 +18,7 @@ import {
   type BubbleState,
 } from './up-next-bubble.ts';
 
-const sendMessageStub = mock(async (_type: string, _payload?: unknown) => '[]');
+const sendMessageStub = mock(async (_type: string, _payload?: unknown): Promise<unknown> => '[]');
 
 mock.module('../../infra/messaging/rpc.ts', () => ({
   sendMessage: sendMessageStub,
@@ -313,6 +313,11 @@ function installDom(html: string): void {
     Element: window.Element,
     HTMLElement: window.HTMLElement,
     HTMLAnchorElement: window.HTMLAnchorElement,
+    IntersectionObserver: class {
+      observe(): void {}
+      disconnect(): void {}
+      unobserve(): void {}
+    },
   });
 }
 
@@ -329,7 +334,21 @@ describe('predictive-preload mount/unmount wiring', () => {
 
   beforeEach(async () => {
     sendMessageStub.mockReset();
-    sendMessageStub.mockResolvedValue('[]');
+    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
+      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
+      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
+      if (type === 'requestCompletion') {
+        const p = payload as { messages: Array<{ role: string; content: string }> };
+        const sys = p.messages.find((m) => m.role === 'system');
+        if (sys?.content.includes('prediction')) {
+          return JSON.stringify([
+            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
+          ]);
+        }
+        return 'Two-sentence preview for next one.';
+      }
+      return '[]';
+    });
 
     installDom(`
       <main>
@@ -347,16 +366,8 @@ describe('predictive-preload mount/unmount wiring', () => {
   });
 
   it('mount runs prediction pipeline and shows up-next bubble', async () => {
-    sendMessageStub
-      .mockResolvedValueOnce(
-        JSON.stringify([
-          { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
-        ]),
-      )
-      .mockResolvedValueOnce('Two-sentence preview for next one.');
-
     moduleUnderTest.mount(container);
-    await flushMicrotasks();
+    await flushMicrotasks(8);
 
     const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as
       | HTMLDivElement
@@ -372,18 +383,26 @@ describe('predictive-preload mount/unmount wiring', () => {
   });
 
   it('mount handles markdown-fenced JSON prediction from LLM', async () => {
-    sendMessageStub
-      .mockResolvedValueOnce(
-        '```json\n' +
-          JSON.stringify([
-            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
-          ]) +
-          '\n```',
-      )
-      .mockResolvedValueOnce('Two-sentence preview for next one.');
+    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
+      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
+      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
+      if (type === 'requestCompletion') {
+        const p = payload as { messages: Array<{ role: string; content: string }> };
+        const sys = p.messages.find((m) => m.role === 'system');
+        if (sys?.content.includes('prediction')) {
+          return '```json\n' +
+            JSON.stringify([
+              { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
+            ]) +
+            '\n```';
+        }
+        return 'Two-sentence preview for next one.';
+      }
+      return '[]';
+    });
 
     moduleUnderTest.mount(container);
-    await flushMicrotasks();
+    await flushMicrotasks(8);
 
     const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as
       | HTMLDivElement
@@ -399,61 +418,65 @@ describe('predictive-preload mount/unmount wiring', () => {
   });
 
   it('wires LLM sendMessage dependencies with predictive-preload payloads', async () => {
-    sendMessageStub
-      .mockResolvedValueOnce(
-        JSON.stringify([
-          { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.88 },
-        ]),
-      )
-      .mockResolvedValueOnce('A short destination preview.');
-
     moduleUnderTest.mount(container);
-    await flushMicrotasks();
+    await flushMicrotasks(8);
 
-    expect(sendMessageStub).toHaveBeenCalledTimes(2);
-    expect(sendMessageStub).toHaveBeenNthCalledWith(
-      1,
-      'requestCompletion',
-      expect.objectContaining({ featureId: 'predictive-preload' }),
-    );
+    expect(sendMessageStub).toHaveBeenCalledTimes(4);
+    expect(sendMessageStub).toHaveBeenNthCalledWith(1, 'getTopicPreferences');
     expect(sendMessageStub).toHaveBeenNthCalledWith(
       2,
       'requestCompletion',
       expect.objectContaining({ featureId: 'predictive-preload' }),
     );
+    expect(sendMessageStub).toHaveBeenNthCalledWith(
+      3,
+      'fetchPageViaTab',
+      expect.objectContaining({ url: 'https://example.com/next-1' }),
+    );
+    expect(sendMessageStub).toHaveBeenNthCalledWith(
+      4,
+      'requestCompletion',
+      expect.objectContaining({ featureId: 'predictive-preload' }),
+    );
 
-    const firstPayload = sendMessageStub.mock.calls[0]?.[1] as {
+    const predictionPayload = sendMessageStub.mock.calls[1]?.[1] as {
       messages: Array<{ role: string; content: string }>;
       featureId: string;
     };
-    const firstUserMessage = firstPayload.messages.find((message) => message.role === 'user');
-    const firstUserContext = JSON.parse(firstUserMessage?.content ?? '{}') as {
+    const predictionUserMessage = predictionPayload.messages.find((message) => message.role === 'user');
+    const predictionUserContext = JSON.parse(predictionUserMessage?.content ?? '{}') as {
       url: string;
       title: string;
       links: Array<{ url: string; text: string }>;
       topics: string[];
+      topicPreferences: Record<string, number>;
     };
-    expect(firstUserContext.url).toBe(window.location.href);
-    expect(firstUserContext.title).toBe('Current Page');
-    expect(firstUserContext.links).toEqual([
+    expect(predictionUserContext.url).toBe(window.location.href);
+    expect(predictionUserContext.title).toBe('Current Page');
+    expect(predictionUserContext.links).toEqual([
       { url: 'https://example.com/next-1', text: 'Next one' },
       { url: 'https://example.com/next-2', text: 'Next two' },
     ]);
-    expect(firstUserContext.topics.length).toBeGreaterThan(0);
+    expect(predictionUserContext.topics.length).toBeGreaterThan(0);
+    expect(predictionUserContext.topicPreferences).toEqual({ productivity: 0.8, ai: 1.2 });
 
-    const secondPayload = sendMessageStub.mock.calls[1]?.[1] as {
+    const summaryPayload = sendMessageStub.mock.calls[3]?.[1] as {
       messages: Array<{ role: string; content: string }>;
       featureId: string;
     };
-    const secondUserMessage = secondPayload.messages.find((message) => message.role === 'user');
-    expect(secondUserMessage?.content).toBe('https://example.com/next-1');
+    const summaryUserMessage = summaryPayload.messages.find((message) => message.role === 'user');
+    expect(summaryUserMessage?.content).toBe('Real page content here');
   });
 
   it('silently catches pipeline errors and keeps page stable', async () => {
-    sendMessageStub.mockRejectedValueOnce(new Error('llm unavailable'));
+    sendMessageStub.mockImplementation(async (type: string) => {
+      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
+      if (type === 'requestCompletion') throw new Error('llm unavailable');
+      return '[]';
+    });
 
     expect(() => moduleUnderTest.mount(container)).not.toThrow();
-    await flushMicrotasks();
+    await flushMicrotasks(8);
 
     const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as
       | HTMLDivElement
@@ -477,11 +500,21 @@ describe('predictive-preload mount/unmount wiring', () => {
     ({ default: moduleUnderTest } = await import('./index.ts'));
     moduleUnderTest.unmount();
 
-    sendMessageStub.mockResolvedValueOnce(
-      JSON.stringify([
-        { url: 'https://example.com/primary-1', title: 'Primary one', confidence: 0.9 },
-      ]),
-    ).mockResolvedValueOnce('Preview for primary one.');
+    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
+      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
+      if (type === 'fetchPageViaTab') return { content: 'Page content for primary one' };
+      if (type === 'requestCompletion') {
+        const p = payload as { messages: Array<{ role: string; content: string }> };
+        const sys = p.messages.find((m) => m.role === 'system');
+        if (sys?.content.includes('prediction')) {
+          return JSON.stringify([
+            { url: 'https://example.com/primary-1', title: 'Primary one', confidence: 0.9 },
+          ]);
+        }
+        return 'Preview for primary one.';
+      }
+      return '[]';
+    });
 
     const plan = {
       version: 1,
@@ -494,9 +527,9 @@ describe('predictive-preload mount/unmount wiring', () => {
     };
 
     moduleUnderTest.mount(container, plan);
-    await flushMicrotasks();
+    await flushMicrotasks(8);
 
-    const firstPayload = sendMessageStub.mock.calls[0]?.[1] as {
+    const firstPayload = sendMessageStub.mock.calls[1]?.[1] as {
       messages: Array<{ role: string; content: string }>;
     };
     const userMessage = firstPayload.messages.find((m) => m.role === 'user');
@@ -511,18 +544,10 @@ describe('predictive-preload mount/unmount wiring', () => {
   });
 
   it('mount without plan falls back to all a[href] links', async () => {
-    sendMessageStub
-      .mockResolvedValueOnce(
-        JSON.stringify([
-          { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
-        ]),
-      )
-      .mockResolvedValueOnce('Preview.');
-
     moduleUnderTest.mount(container);
-    await flushMicrotasks();
+    await flushMicrotasks(8);
 
-    const firstPayload = sendMessageStub.mock.calls[0]?.[1] as {
+    const firstPayload = sendMessageStub.mock.calls[1]?.[1] as {
       messages: Array<{ role: string; content: string }>;
     };
     const userMessage = firstPayload.messages.find((m) => m.role === 'user');
@@ -537,33 +562,137 @@ describe('predictive-preload mount/unmount wiring', () => {
   });
 
   it('unmount resets runtime refs by clearing cache for remount', async () => {
-    sendMessageStub
-      .mockResolvedValueOnce(
-        JSON.stringify([
-          { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.92 },
-        ]),
-      )
-      .mockResolvedValueOnce('First summary')
-      .mockResolvedValueOnce(
-        JSON.stringify([
-          { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.92 },
-        ]),
-      )
-      .mockResolvedValueOnce('Second summary');
+    let summaryCallCount = 0;
+    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
+      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
+      if (type === 'fetchPageViaTab') return { content: 'Page content for summarization test' };
+      if (type === 'requestCompletion') {
+        const p = payload as { messages: Array<{ role: string; content: string }> };
+        const sys = p.messages.find((m) => m.role === 'system');
+        if (sys?.content.includes('prediction')) {
+          return JSON.stringify([
+            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.92 },
+          ]);
+        }
+        summaryCallCount++;
+        return summaryCallCount === 1 ? 'First summary' : 'Second summary';
+      }
+      return '[]';
+    });
 
     moduleUnderTest.mount(container);
-    await flushMicrotasks();
+    await flushMicrotasks(16);
     moduleUnderTest.unmount();
 
     moduleUnderTest.mount(container);
-    await flushMicrotasks();
+    await flushMicrotasks(16);
 
     const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as
       | HTMLDivElement
       | null;
     const summary = bubble?.querySelector('[data-role="up-next-summary"]');
 
-    expect(sendMessageStub).toHaveBeenCalledTimes(4);
+    expect(sendMessageStub).toHaveBeenCalledTimes(8);
     expect(summary?.textContent).toBe('Second summary');
+  });
+
+  it('preferences are fetched and included in LLM prediction prompt', async () => {
+    moduleUnderTest.mount(container);
+    await flushMicrotasks(8);
+
+    expect(sendMessageStub).toHaveBeenNthCalledWith(1, 'getTopicPreferences');
+
+    const predictionPayload = sendMessageStub.mock.calls[1]?.[1] as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const userMessage = predictionPayload.messages.find((m) => m.role === 'user');
+    const context = JSON.parse(userMessage?.content ?? '{}') as {
+      topicPreferences: Record<string, number>;
+    };
+    expect(context.topicPreferences).toEqual({ productivity: 0.8, ai: 1.2 });
+  });
+
+  it('graceful degradation when preferences fail', async () => {
+    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
+      if (type === 'getTopicPreferences') throw new Error('preferences unavailable');
+      if (type === 'fetchPageViaTab') return { content: 'Real page content here' };
+      if (type === 'requestCompletion') {
+        const p = payload as { messages: Array<{ role: string; content: string }> };
+        const sys = p.messages.find((m) => m.role === 'system');
+        if (sys?.content.includes('prediction')) {
+          return JSON.stringify([
+            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
+          ]);
+        }
+        return 'Summary without preferences.';
+      }
+      return '[]';
+    });
+
+    moduleUnderTest.mount(container);
+    await flushMicrotasks(8);
+
+    const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as
+      | HTMLDivElement
+      | null;
+    expect(bubble?.style.display).toBe('block');
+
+    const predictionPayload = sendMessageStub.mock.calls[1]?.[1] as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const userMessage = predictionPayload.messages.find((m) => m.role === 'user');
+    const context = JSON.parse(userMessage?.content ?? '{}') as {
+      topicPreferences?: Record<string, number>;
+    };
+    expect(context.topicPreferences).toBeUndefined();
+  });
+
+  it('fetchPageViaTab used for pre-summarization', async () => {
+    moduleUnderTest.mount(container);
+    await flushMicrotasks(8);
+
+    expect(sendMessageStub).toHaveBeenNthCalledWith(
+      3,
+      'fetchPageViaTab',
+      expect.objectContaining({ url: 'https://example.com/next-1' }),
+    );
+
+    const summaryPayload = sendMessageStub.mock.calls[3]?.[1] as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const userMessage = summaryPayload.messages.find((m) => m.role === 'user');
+    expect(userMessage?.content).toBe('Real page content here');
+  });
+
+  it('falls back to URL-based summary when fetch returns null', async () => {
+    sendMessageStub.mockImplementation(async (type: string, payload?: unknown) => {
+      if (type === 'getTopicPreferences') return { productivity: 0.8, ai: 1.2 };
+      if (type === 'fetchPageViaTab') return null;
+      if (type === 'requestCompletion') {
+        const p = payload as { messages: Array<{ role: string; content: string }> };
+        const sys = p.messages.find((m) => m.role === 'system');
+        if (sys?.content.includes('prediction')) {
+          return JSON.stringify([
+            { url: 'https://example.com/next-1', title: 'Next one', confidence: 0.91 },
+          ]);
+        }
+        return 'URL-based summary fallback.';
+      }
+      return '[]';
+    });
+
+    moduleUnderTest.mount(container);
+    await flushMicrotasks(8);
+
+    const bubble = container.querySelector('[data-predictive-preload-bubble="true"]') as
+      | HTMLDivElement
+      | null;
+    expect(bubble?.style.display).toBe('block');
+
+    const summaryPayload = sendMessageStub.mock.calls[3]?.[1] as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const userMessage = summaryPayload.messages.find((m) => m.role === 'user');
+    expect(userMessage?.content).toBe('https://example.com/next-1');
   });
 });

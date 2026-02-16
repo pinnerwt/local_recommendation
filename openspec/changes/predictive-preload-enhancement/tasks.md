@@ -34,26 +34,26 @@
 
 ## 5. Batch Preference Processor
 
-- [ ] 5.1 Write tests for `PreferenceBatchProcessor` in `src/infra/recommendation/preference-batch-processor.test.ts`: `buffer(event)` adds to buffer, `process()` calls `adjustWeight` for each topic, positive→+1.0 / negative→-1.0, buffer cleared after success, buffer survives simulated worker restart via storage persistence, partial failure preserves remaining events.
-- [ ] 5.2 Create `src/infra/recommendation/preference-batch-processor.ts` with `PreferenceBatchDeps` interface (`topicStore`, `getBufferedEvents`, `clearBuffer`, `persistBuffer`) and `EngagementEvent` type.
-- [ ] 5.3 Implement `buffer(event)`: add to in-memory array + persist full buffer to `chrome.storage.local`.
-- [ ] 5.4 Implement `process()`: load buffered events → for each event, for each topic, call `adjustWeight(topic, ±1.0)` → clear buffer on success. Handle partial failures by persisting remaining events.
-- [ ] 5.5 Verify `bun test src/infra/recommendation/preference-batch-processor.test.ts` passes.
+- [x] 5.1 Write tests for `PreferenceBatchProcessor` in `src/infra/recommendation/preference-batch-processor.test.ts`: `buffer(event)` adds to buffer, `process()` calls `adjustWeight` for each topic, positive→+1.0 / negative→-1.0, buffer cleared after success, buffer survives simulated worker restart via storage persistence, partial failure preserves remaining events.
+- [x] 5.2 Create `src/infra/recommendation/preference-batch-processor.ts` with `PreferenceBatchDeps` interface (`topicStore`, `getBufferedEvents`, `clearBuffer`, `persistBuffer`) and `EngagementEvent` type.
+- [x] 5.3 Implement `buffer(event)`: add to in-memory array + persist full buffer to `chrome.storage.local`.
+- [x] 5.4 Implement `process()`: load buffered events → for each event, for each topic, call `adjustWeight(topic, ±1.0)` → clear buffer on success. Handle partial failures by persisting remaining events.
+- [x] 5.5 Verify `bun test src/infra/recommendation/preference-batch-processor.test.ts` passes.
 
 ## 6. Simplify Predictor: Remove Boosting, Extend Context
 
-- [ ] 6.1 Update tests in `src/features/predictive-preload/predictive-preload.test.ts`: add tests for `topicPreferences` in `PredictionContext`, remove tests for `getHistory` dep, remove tests for boosting behavior, verify predict() does filter→dedup→clamp→sort→cap3 only.
-- [ ] 6.2 Add `topicPreferences?: Record<string, number>` to `PredictionContext` in `predictor.ts`.
-- [ ] 6.3 Remove `getHistory` from `PredictorDeps`. Remove all boosting logic (`boostedConfidence`, `outgoingUrls`, `historyUrls`, `+0.05`, `+0.02`). Simplified `predict()`: filter current URL → dedup → clamp [0,1] → sort → cap at 3.
-- [ ] 6.4 Verify `bun test src/features/predictive-preload/predictive-preload.test.ts` passes and `grep -n "boostedConfidence\|outgoingUrls\|historyUrls\|0\.05\|0\.02" src/features/predictive-preload/predictor.ts` returns no matches.
+- [x] 6.1 Update tests in `src/features/predictive-preload/predictive-preload.test.ts`: add tests for `topicPreferences` in `PredictionContext`, remove tests for `getHistory` dep, remove tests for boosting behavior, verify predict() does filter→dedup→clamp→sort→cap3 only.
+- [x] 6.2 Add `topicPreferences?: Record<string, number>` to `PredictionContext` in `predictor.ts`.
+- [x] 6.3 Remove `getHistory` from `PredictorDeps`. Remove all boosting logic (`boostedConfidence`, `outgoingUrls`, `historyUrls`, `+0.05`, `+0.02`). Simplified `predict()`: filter current URL → dedup → clamp [0,1] → sort → cap at 3.
+- [x] 6.4 Verify `bun test src/features/predictive-preload/predictive-preload.test.ts` passes and `grep -n "boostedConfidence\|outgoingUrls\|historyUrls\|0\.05\|0\.02" src/features/predictive-preload/predictor.ts` returns no matches.
 
 ## 7. Message Types + Background Handlers
 
-- [ ] 7.1 Add 4 message types to `ProtocolMap` in `src/infra/messaging/contracts.ts`: `getTopicPreferences(): Record<string, number>`, `scoreTopics(data: { topics: string[] }): number`, `bufferEngagementEvent(data: { type: 'positive' | 'negative'; topics: string[]; url: string }): void`, `fetchPageViaTab(data: { url: string }): { content: string } | null`.
-- [ ] 7.2 Write handler tests in `src/entrypoints/background/handlers.test.ts`: `getTopicPreferences` returns profile, `scoreTopics` returns score, `bufferEngagementEvent` buffers event, `fetchPageViaTab` creates/closes tab in finally block with 10s timeout and URL validation.
-- [ ] 7.3 Register handlers in `src/entrypoints/background/handlers.ts`: wire each message type to its implementation. `fetchPageViaTab`: create background tab → wait for load (10s timeout) → `executeScript` to extract `innerText` → truncate 8000 chars → close tab in `finally` → return content.
-- [ ] 7.4 Initialize `TopicPreferenceStore` and `PreferenceBatchProcessor` in `src/entrypoints/background/index.ts`: wire deps to state-store + local embedder, register `chrome.alarms` listener for `job:preference-batch`, restore signal buffer on startup.
-- [ ] 7.5 Verify `bun test src/entrypoints/background/handlers.test.ts` passes.
+- [x] 7.1 Add 4 message types to `ProtocolMap` in `src/infra/messaging/contracts.ts`: `getTopicPreferences(): Record<string, number>`, `scoreTopics(data: { topics: string[] }): number`, `bufferEngagementEvent(data: { type: 'positive' | 'negative'; topics: string[]; url: string }): void`, `fetchPageViaTab(data: { url: string }): { content: string } | null`.
+- [x] 7.2 Write handler tests in `src/entrypoints/background/handlers.test.ts`: `getTopicPreferences` returns profile, `scoreTopics` returns score, `bufferEngagementEvent` buffers event, `fetchPageViaTab` creates/closes tab in finally block with 10s timeout and URL validation.
+- [x] 7.3 Register handlers in `src/entrypoints/background/handlers.ts`: wire each message type to its implementation. `fetchPageViaTab`: create background tab → wait for load (10s timeout) → `executeScript` to extract `innerText` → truncate 8000 chars → close tab in `finally` → return content.
+- [x] 7.4 Initialize `TopicPreferenceStore` and `PreferenceBatchProcessor` in `src/entrypoints/background/index.ts`: wire deps to state-store + local embedder, register `chrome.alarms` listener for `job:preference-batch`, restore signal buffer on startup.
+- [x] 7.5 Verify `bun test src/entrypoints/background/handlers.test.ts` passes.
 
 ## 8. Integration Wiring + Real Page Fetch + Full Regression
 
