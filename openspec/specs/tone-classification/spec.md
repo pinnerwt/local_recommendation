@@ -12,15 +12,18 @@ The system SHALL define a canonical set of 28 emotion labels matching the go_emo
 - **THEN** the result SHALL be a `Record<string, number>` with all 28 emotion labels as keys
 - **THEN** each value SHALL be a number between 0 and 1 representing raw model probability
 
-#### Scenario: ToneProfile uses emotion-based structure
+#### Scenario: ToneProfile uses numeric scoring fields
 - **WHEN** a ToneProfile is constructed
-- **THEN** it SHALL contain `formality` (formal/casual/mixed), `verbosity` (concise/detailed/mixed), `sentiment` (positive/critical/neutral), `emotions` (EmotionScores), and `dominantEmotions` (Array of {label, score})
-- **THEN** it SHALL NOT contain a `commonPhrases` field
+- **THEN** it SHALL contain `formality` as `number` (0–1, where 0 = casual and 1 = formal)
+- **THEN** it SHALL contain `verbosity` as `number` (0–1, where 0 = concise and 1 = verbose)
+- **THEN** it SHALL contain `sentiment` as `number` (0–1, where 0 = negative and 1 = positive)
+- **THEN** it SHALL contain `emotions` (EmotionScores) and `dominantEmotions` (Array of {label, score})
+- **THEN** it SHALL NOT contain string union types for formality, verbosity, or sentiment
 
-#### Scenario: DEFAULT_TONE_PROFILE has correct shape
+#### Scenario: DEFAULT_TONE_PROFILE has numeric defaults
 - **WHEN** no tone data is available
 - **THEN** DEFAULT_TONE_PROFILE SHALL have all 28 emotion scores set to 0 except `neutral` which SHALL be 1
-- **THEN** DEFAULT_TONE_PROFILE SHALL have `formality: 'mixed'`, `verbosity: 'mixed'`, `sentiment: 'neutral'`
+- **THEN** DEFAULT_TONE_PROFILE SHALL have `formality: 0.5`, `verbosity: 0.5`, `sentiment: 0.469`
 
 #### Scenario: DEFAULT_EMOTION_SCORES provides fallback
 - **WHEN** classification fails or model is unavailable
@@ -57,40 +60,27 @@ The system SHALL provide a `createLocalToneClassifier(deps)` factory that return
 - **THEN** the model pipeline SHALL be received exclusively via `deps.loadModel()`
 
 ### Requirement: Emotion-to-profile mapping utilities
-The system SHALL provide pure functions that derive formality, verbosity, sentiment, and dominant emotions from raw EmotionScores.
+The system SHALL provide pure functions that compose a ToneProfile from EmotionScores and source text using quantitative scorer functions.
 
-#### Scenario: Formality derived from neutral dominance
-- **WHEN** `deriveFormality(emotions)` is called and `neutral` score exceeds 0.5
-- **THEN** it SHALL return `'formal'`
-- **WHEN** strong non-neutral emotions are present (sum of top-3 non-neutral > 1.0)
-- **THEN** it SHALL return `'casual'`
-- **WHEN** neither condition is met
-- **THEN** it SHALL return `'mixed'`
+#### Scenario: buildToneProfile composes scorers into a complete profile
+- **WHEN** `buildToneProfile(emotions, text)` is called
+- **THEN** it SHALL return a ToneProfile with:
+  - `formality` computed by `computeFormality(text)` (from tone-scoring)
+  - `verbosity` computed by `computeVerbosity(text)` (from tone-scoring)
+  - `sentiment` computed by `computeValence(emotions)` (from tone-scoring)
+  - `emotions` set to the input EmotionScores
+  - `dominantEmotions` extracted via `extractDominantEmotions(emotions)`
 
-#### Scenario: Sentiment derived from emotion group dominance
-- **WHEN** `deriveSentiment(emotions)` is called
-- **THEN** it SHALL sum scores for positive emotions (admiration, amusement, approval, caring, desire, excitement, gratitude, joy, love, optimism, pride, relief)
-- **THEN** it SHALL sum scores for negative emotions (anger, annoyance, disappointment, disapproval, disgust, embarrassment, fear, grief, nervousness, remorse, sadness)
-- **THEN** if positive sum exceeds negative sum by a threshold, it SHALL return `'positive'`
-- **THEN** if negative sum exceeds positive sum by a threshold, it SHALL return `'critical'`
-- **THEN** otherwise it SHALL return `'neutral'`
-
-#### Scenario: Verbosity derived from text metrics
-- **WHEN** `deriveVerbosity(text)` is called
-- **THEN** it SHALL compute average sentence length in words
-- **THEN** if average < 15 words, it SHALL return `'concise'`
-- **THEN** if average > 25 words, it SHALL return `'detailed'`
-- **THEN** otherwise it SHALL return `'mixed'`
+#### Scenario: deriveFormality, deriveSentiment, deriveVerbosity no longer exist
+- **WHEN** the emotion-mapper module is loaded
+- **THEN** it SHALL NOT export `deriveFormality`, `deriveSentiment`, or `deriveVerbosity` functions
+- **THEN** it SHALL NOT export `POSITIVE_EMOTIONS` or `NEGATIVE_EMOTIONS` arrays
 
 #### Scenario: Dominant emotions extracted as top-K
 - **WHEN** `extractDominantEmotions(emotions, topK)` is called
 - **THEN** it SHALL return the top K emotion labels sorted by score descending
 - **THEN** each entry SHALL contain `{label: string, score: number}`
 - **THEN** default topK SHALL be 3
-
-#### Scenario: buildToneProfile composes all derivations
-- **WHEN** `buildToneProfile(emotions, text)` is called
-- **THEN** it SHALL return a ToneProfile with formality, verbosity, sentiment derived from the inputs, plus raw emotions and dominant emotions
 
 ### Requirement: Tone classification web worker for offscreen execution
 The system SHALL provide a web worker that loads the `SamLowe/roberta-base-go_emotions` model via `@xenova/transformers` and processes classification requests via a message protocol.
@@ -133,3 +123,16 @@ The system SHALL provide storage functions to persist and retrieve the current T
 #### Scenario: Round-trip preserves profile exactly
 - **WHEN** a ToneProfile is saved and then loaded
 - **THEN** the loaded profile SHALL deep-equal the saved profile
+
+### Requirement: wink-pos-tagger as POS tagging dependency
+The system SHALL use `wink-pos-tagger` for Part-of-Speech tagging in the content script execution context.
+
+#### Scenario: wink-pos-tagger installed and importable
+- **WHEN** the tone scoring module is loaded
+- **THEN** `wink-pos-tagger` SHALL be importable via standard ES module import
+- **THEN** CJS→ESM interop SHALL work correctly in the Vite/WXT build pipeline
+
+#### Scenario: POS tagger runs in content script context
+- **WHEN** text is POS-tagged during formality scoring
+- **THEN** tagging SHALL execute synchronously in the content script (no async message passing)
+- **THEN** the tagger SHALL return tokens with `.pos` properties matching Penn Treebank format (NN, VB, JJ, RB, IN, DT, PRP, UH)

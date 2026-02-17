@@ -51,7 +51,9 @@ Feature index.ts (system prompt + user message)
 - All non-streaming requests are wrapped with `withRetry()` (exponential backoff)
 
 **Feature IDs used across the system:**
-`'predictive-preload'` | `'web-summaries'` | `'auto-interactions'` | `'content-filter'` | `'discovery-feed'` | `'temporal-routines'` | `'intent-labeling'` | `'browser-agent'` | `'system'`
+`'predictive-preload'` | `'web-summaries'` | `'auto-interactions'` | `'content-filter'` | `'discovery-feed'` | `'temporal-routines'` | `'browser-agent'` | `'system'`
+
+> **Changed:** `'intent-labeling'` removed — the feature no longer makes LLM calls (reason generation was deleted; scoring uses embeddings only).
 
 ---
 
@@ -111,42 +113,31 @@ User:   JSON.stringify({ query: searchQuery, sources })
 
 | Field | Value |
 |-------|-------|
-| **File** | `src/features/auto-interactions/index.ts:73-79` |
+| **File** | `src/features/auto-interactions/index.ts:77-82` |
 | **Feature ID** | `auto-interactions` |
 | **Streaming** | No |
 | **Returns** | Plain text |
 
 ```
-System: "Generate a reply matching this tone: formality=${toneProfile.formality},
-         sentiment=${toneProfile.sentiment}, verbosity=${toneProfile.verbosity},
-         emotions=${toneProfile.dominantEmotions.map(e => e.label).join(',')}.
-         Platform: ${platform}. ${maxLength ? `Max ${maxLength} chars.` : ''}"
+System: "Generate a reply matching this tone:
+         ${formalityDirective(toneProfile.formality)}
+         ${sentimentDirective(toneProfile.sentiment)}
+         ${verbosityDirective(toneProfile.verbosity)}
+         Emotions: ${toneProfile.dominantEmotions.map(e => e.label).join(', ')}
+         Platform: ${platform}. Max ${maxLength} chars."
 User:   {threadContext}
 ```
 
-> **Changed from previous version:** Prompt now includes dominant emotion labels (e.g., `emotions=curiosity,joy,approval`) instead of serializing the full `ToneProfile` JSON. The `commonPhrases` field no longer exists.
+> **Changed from previous version:** Prompt no longer embeds raw numeric scores (e.g., `formality=0.7`). Instead, numeric `ToneProfile` values are mapped to categorical LLM directives via `prompt-directives.ts`:
+> - `formalityDirective(0.2)` → `"Casual tone: use conversational language, contractions, and a relaxed style"`
+> - `sentimentDirective(0.8)` → `"Warm sentiment: express positivity, encouragement, and genuine supportiveness"`
+> - `verbosityDirective(0.5)` → `"Moderate detail: provide clear explanations with enough context but avoid over-explaining"`
+>
+> See [Infrastructure Constants — Tone Classification](#20-infrastructure-constants--tone-classification) for directive thresholds.
 
-### Prompt 6 — Intent Labeling Reason Generation
+### ~~Prompt 6 — Intent Labeling Reason Generation~~ (REMOVED)
 
-| Field | Value |
-|-------|-------|
-| **File** | `src/features/intent-labeling/index.ts:57-69` |
-| **Feature ID** | `intent-labeling` |
-| **Streaming** | No |
-| **Returns** | JSON array: `[{url, reason}]` |
-
-```
-System: "Generate a brief relevance reason for each link relative to the following
-         page context:\n${cachedParagraphs.slice(0, 3).join('\n\n')}
-         Return a JSON array where each element has {url, reason}."
-User:   JSON.stringify(links.map(l => ({ url, text, score })))
-```
-
-Falls back to generic context when no paragraphs are available:
-```
-System: "Generate a brief relevance reason for each link relative to the page content.
-         Return a JSON array where each element has {url, reason}."
-```
+> **Removed in tone-metrics-overhaul.** The `generateReasons` function and its LLM call have been completely deleted from `src/features/intent-labeling/index.ts` and `scoring.ts`. Reasons are now a static string `'Relevance score computed'` — no LLM call is made. The `cachedParagraphs` variable no longer exists. Badge tooltips now show percentage (e.g., `"High relevance (64%)"`) instead of LLM-generated reason text.
 
 ### Prompt 7 — Browser Agent Page Context (System Message)
 
@@ -466,6 +457,23 @@ No hardcoded constants — platform limits passed via constructor.
 | `MIN_BATCH_SIZE` | `10` | Minimum batch size (clamped) |
 | `MAX_BATCH_SIZE` | `20` | Maximum batch size (clamped) |
 
+### `src/features/intent-labeling/badge-logic.ts`
+
+| Constant | Value | Purpose |
+|----------|-------|---------|
+| `getBadgeTooltip` green threshold | `score >= 0.5` | Shows `"High relevance (N%)"` |
+| `getBadgeTooltip` yellow threshold | `score < 0.5` | Shows `"Moderate relevance (N%)"` |
+
+> **Changed from previous version:** `getBadgeTooltip(score, reason)` → `getBadgeTooltip(score)`. Tooltips now show percentage instead of LLM-generated reason text. The `reason` parameter was removed.
+
+### `src/features/intent-labeling/scoring.ts`
+
+| Constant | Value | Purpose |
+|----------|-------|---------|
+| Static reason | `'Relevance score computed'` | Hardcoded reason string (no LLM call) |
+
+> **Changed from previous version:** `ScoringDeps.generateReasons` has been removed entirely. Reasons are no longer generated by an LLM — the static string `'Relevance score computed'` is used for all scored links.
+
 ### `src/features/intent-labeling/index.ts`
 
 | Constant | Value | Purpose |
@@ -476,6 +484,7 @@ No hardcoded constants — platform limits passed via constructor.
 | Main content selector | `'main, article, [role="main"], #content, .content, .main-content'` | `isMainContentLink()` check |
 
 > **Note:** Only `green` and `yellow` badges exist. There is no `red` badge despite what the guide says.
+> **Changed from previous version:** `cachedParagraphs` removed. No longer imports `extractJsonFromLlm` or `splitIntoParagraphs`. The feature no longer makes any LLM calls — scoring uses embeddings only.
 
 ---
 
@@ -732,7 +741,7 @@ No hardcoded constants — platform limits passed via constructor.
 
 ## 20. Infrastructure Constants — Tone Classification
 
-> **New in tone-analysis change.** Local emotion classification replaces all LLM-based tone analysis. The go_emotions model runs in a dedicated web worker within the offscreen document.
+> **Overhauled in tone-metrics-overhaul.** Local emotion classification replaces all LLM-based tone analysis. The go_emotions model runs in a dedicated web worker within the offscreen document. **ToneProfile fields changed from string enums to continuous 0-1 numeric scores.** Scoring uses quantitative algorithms (Heylighen F-score, Coleman-Liau Index, VAD-weighted valence) instead of heuristic string thresholds.
 
 ### `src/infra/tone/types.ts`
 
@@ -740,7 +749,10 @@ No hardcoded constants — platform limits passed via constructor.
 |----------|-------|---------|
 | `EMOTION_LABELS` | 28 labels (array) | Canonical go_emotions taxonomy: admiration, amusement, anger, annoyance, approval, caring, confusion, curiosity, desire, disappointment, disapproval, disgust, embarrassment, excitement, fear, gratitude, grief, joy, love, nervousness, optimism, pride, realization, relief, remorse, sadness, surprise, neutral |
 | `DEFAULT_EMOTION_SCORES` | All `0` except `neutral: 1` | Fallback when model unavailable |
-| `DEFAULT_TONE_PROFILE` | `formality: 'mixed', verbosity: 'mixed', sentiment: 'neutral'` + default emotions | Fallback profile |
+| `DEFAULT_TONE_PROFILE` | `formality: 0.5, verbosity: 0.5, sentiment: 0.469` + default emotions | Fallback profile |
+| `ToneProfile.formality` | `number` (0-1) | 0 = casual, 1 = formal. **Changed from `'formal' \| 'casual' \| 'mixed'`** |
+| `ToneProfile.verbosity` | `number` (0-1) | 0 = concise, 1 = verbose. **Changed from `'concise' \| 'detailed' \| 'mixed'`** |
+| `ToneProfile.sentiment` | `number` (0-1) | 0 = negative, 1 = positive. **Changed from `'positive' \| 'neutral' \| 'critical'`** |
 
 ### `src/infra/tone/tone-classifier.ts`
 
@@ -748,16 +760,65 @@ No hardcoded constants — model loading is injected via `deps.loadModel()`.
 
 ### `src/infra/tone/emotion-mapper.ts`
 
+> **Overhauled.** Removed `POSITIVE_EMOTIONS`, `NEGATIVE_EMOTIONS`, `deriveFormality`, `deriveSentiment`, `deriveVerbosity`. Now delegates to three dedicated scorer modules.
+
 | Constant | Value | Purpose |
 |----------|-------|---------|
-| `POSITIVE_EMOTIONS` | 12 labels: admiration, amusement, approval, caring, desire, excitement, gratitude, joy, love, optimism, pride, relief | Positive emotion group for sentiment derivation |
-| `NEGATIVE_EMOTIONS` | 11 labels: anger, annoyance, disappointment, disapproval, disgust, embarrassment, fear, grief, nervousness, remorse, sadness | Negative emotion group for sentiment derivation |
-| Formality: neutral threshold | `> 0.5` | Neutral score above 0.5 → `'formal'` |
-| Formality: casual threshold | top-3 non-neutral sum `> 1.0` | Strong non-neutral emotions → `'casual'` |
-| Sentiment threshold | `> 1.5×` ratio | Positive/negative sum must exceed the other by 50% |
-| Verbosity: concise threshold | `< 15` words/sentence avg | Short sentences → `'concise'` |
-| Verbosity: detailed threshold | `> 25` words/sentence avg | Long sentences → `'detailed'` |
 | `extractDominantEmotions` default `topK` | `3` | Top 3 emotions extracted by default |
+| `buildToneProfile` delegates to | `computeFormality()`, `computeValence()`, `computeVerbosity()` | From formality-scorer, sentiment-scorer, verbosity-scorer respectively |
+
+### `src/infra/tone/formality-scorer.ts` (NEW)
+
+> Uses `wink-pos-tagger` for Part-of-Speech tagging. Blends Heylighen F-score (syntactic) with lexical informality detection.
+
+| Constant | Value | Purpose |
+|----------|-------|---------|
+| Heylighen F-score formula | `(noun+adj+prep+det−pron−verb−adv−interj+N)/(2×N)` | Syntactic formality measure |
+| POS tags: formal | `NN*` (noun), `JJ*` (adj), `IN` (prep), `DT` (det) | Increase formality score |
+| POS tags: informal | `PRP*`/`WP*` (pron), `VB*`/`MD` (verb), `RB*`/`WRB` (adv), `UH` (interj) | Decrease formality score |
+| Lexical informal density multiplier | `3` | `informalDensity × 3` for lexical scoring |
+| Slang patterns | `lol\|omg\|btw\|idk\|smh\|tbh\|ngl\|bruh\|gonna\|wanna\|gotta\|kinda\|sorta\|dunno\|yeah\|yep\|nope\|hey\|yo\|ain't\|imo\|fr\|nah` | Detected as informal tokens |
+| Blending alpha | `min(wordCount/200, 0.7)` | Short texts → lexical-dominated; long texts → F-score-dominated |
+| Empty text fallback | `0.5` | Neutral formality for empty/whitespace input |
+
+### `src/infra/tone/sentiment-scorer.ts` (NEW)
+
+> VAD-weighted valence computation using NRC VAD Lexicon scores.
+
+| Constant | Value | Purpose |
+|----------|-------|---------|
+| `NEUTRAL_VALENCE` | `0.469` | Fallback when all emotion scores are 0 |
+| Valence formula | `Σ(score × valence × intensity) / Σ(score × intensity)` | Weighted average across all non-zero emotions |
+
+### `src/infra/tone/verbosity-scorer.ts` (NEW)
+
+> Coleman-Liau readability index blended with Type-Token Ratio for vocabulary diversity.
+
+| Constant | Value | Purpose |
+|----------|-------|---------|
+| Coleman-Liau formula | `CLI = 0.0588L − 0.296S − 15.8` | L = letters per 100 words, S = sentences per 100 words |
+| CLI normalization | `clamp(CLI / 16, 0, 1)` | Scale raw CLI to 0-1 range |
+| Composite formula | `0.7 × CLI + 0.3 × (1 − TTR)` | 70% readability complexity + 30% vocabulary repetition |
+| Empty/single-word fallback | `0.0` | Minimal text → concise |
+
+### `src/infra/tone/vad-constants.ts` (NEW)
+
+> NRC VAD Lexicon v2.1 valence scores and Plutchik intensity hierarchy for all 28 go_emotions labels.
+
+| Constant | Value | Purpose |
+|----------|-------|---------|
+| `EMOTION_VALENCE` | 28-entry `Record<string, number>` | Valence: 0 = most negative, 1 = most positive. Range: grief=0.059 to joy=0.980 |
+| `EMOTION_INTENSITY` | 28-entry `Record<string, number>` | Intensity: primary ~1.0, secondary ~0.7, tertiary ~0.4. Range: neutral=0.1 to love/grief=1.0 |
+
+### `src/infra/tone/prompt-directives.ts` (NEW)
+
+> Maps continuous 0-1 scores to categorical LLM directive strings. Used by auto-interactions reply generation prompt.
+
+| Function | Thresholds | Directives |
+|----------|------------|------------|
+| `formalityDirective(score)` | `< 0.4` / `< 0.7` / `>= 0.7` | `"Casual tone: ..."` / `"Balanced tone: ..."` / `"Formal tone: ..."` |
+| `sentimentDirective(score)` | `< 0.35` / `< 0.65` / `>= 0.65` | `"Critical sentiment: ..."` / `"Neutral sentiment: ..."` / `"Warm sentiment: ..."` |
+| `verbosityDirective(score)` | `< 0.3` / `< 0.6` / `>= 0.6` | `"Concise style: ..."` / `"Moderate detail: ..."` / `"Detailed style: ..."` |
 
 ### `src/infra/tone/tone-preference-tracker.ts`
 
@@ -780,6 +841,10 @@ No hardcoded constants — model loading is injected via `deps.loadModel()`.
 | Quantization | `quantized: true` | INT8 quantized (~125MB) |
 | Pipeline task | `'text-classification'` | Transformers pipeline task type |
 | `top_k` | `null` | Returns all 28 emotion scores (not just top-K) |
+
+### `src/features/auto-interactions/tone-profiler.ts`
+
+> **Changed:** `mergeProfiles` now averages formality, sentiment, and verbosity numerically: `(existing.field + incoming.field) / 2`. Previously it just replaced with the incoming profile's string values.
 
 ### `src/entrypoints/background/handlers.ts` (tone-related additions)
 

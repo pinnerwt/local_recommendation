@@ -43,11 +43,17 @@ The content script SHALL inject color-coded relevance badges next to links on pa
 - **THEN** `getBadgeColor` SHALL return `BadgeColor | null` where `null` means below threshold
 - **THEN** the hex map SHALL only contain entries for green (`#22c55e`) and yellow (`#eab308`)
 
-#### Scenario: Badge tooltip shows qualitative relevance label
+#### Scenario: Badge tooltip shows static percentage relevance
 - **WHEN** a badge is displayed for a link with score ≥ 0.5
-- **THEN** the tooltip SHALL read `'High relevance - {reason}'`
+- **THEN** the tooltip SHALL read `"High relevance (N%)"` where N is `Math.round(score × 100)`
 - **WHEN** a badge is displayed for a link with score ≥ 0.2 and < 0.5
-- **THEN** the tooltip SHALL read `'Moderate relevance - {reason}'`
+- **THEN** the tooltip SHALL read `"Moderate relevance (N%)"` where N is `Math.round(score × 100)`
+
+#### Scenario: getBadgeTooltip takes only score parameter
+- **WHEN** `getBadgeTooltip(score)` is called
+- **THEN** it SHALL accept a single `score: number` parameter
+- **THEN** it SHALL NOT accept a `reason: string` parameter
+- **THEN** it SHALL return a percentage-formatted tooltip string
 
 #### Scenario: showYellowBadges setting read once at mount time
 - **WHEN** the intent-labeling feature mounts on a page
@@ -56,7 +62,7 @@ The content script SHALL inject color-coded relevance badges next to links on pa
 - **THEN** changes to the setting SHALL NOT affect already-loaded pages (reload required)
 
 ### Requirement: Relevance scoring uses VectorStore with caching
-Badge relevance scores SHALL be computed in two phases: (1) numeric scoring via VectorStore — embed each link's text, query `vectorStore.score(linkEmbedding)`, return the raw score in [-1, 1] without normalization; (2) reason generation via LLM — for scored links, call the LLM with a lighter prompt to generate only the reason text. Scores and reasons SHALL be cached independently per URL.
+Badge relevance scores SHALL be computed via VectorStore — embed each link's text, query `vectorStore.score(linkEmbedding)`, return the raw score in [-1, 1] without normalization. Scores SHALL be cached per URL. No LLM call SHALL be made for reason generation.
 
 #### Scenario: Links are scored via VectorStore without normalization
 - **WHEN** a link-heavy page loads with uncached links
@@ -65,11 +71,10 @@ Badge relevance scores SHALL be computed in two phases: (1) numeric scoring via 
 - **THEN** the raw score in [-1, 1] SHALL be passed through directly without normalization
 - **THEN** no LLM call SHALL be made for numeric scoring
 
-#### Scenario: Reasons generated via LLM for scored links
+#### Scenario: No LLM call for reason generation
 - **WHEN** a batch of links has been scored
-- **THEN** the system SHALL call the LLM with a lighter prompt to generate a reason string for each link in the batch
-- **THEN** the prompt SHALL include the link URL, text, and raw score as context
-- **THEN** the reason SHALL reference the user's interests (e.g., "High relevance to your React project")
+- **THEN** the system SHALL NOT call an LLM to generate reason strings
+- **THEN** each link SHALL receive a static reason string: `'Relevance score computed'`
 
 #### Scenario: Cold start produces zero scores
 - **WHEN** the VectorStore is empty
@@ -78,19 +83,17 @@ Badge relevance scores SHALL be computed in two phases: (1) numeric scoring via 
 
 #### Scenario: Scored links are cached independently
 - **WHEN** a link has been scored
-- **THEN** the raw VectorStore score (not normalized) SHALL be cached with the URL as key
-- **THEN** the LLM-derived reason SHALL be cached separately with the URL as key
-- **THEN** subsequent encounters of the same URL SHALL use cached values without new VectorStore or LLM calls
+- **THEN** the raw VectorStore score SHALL be cached with the URL as key
+- **THEN** the reason SHALL be the static string `'Relevance score computed'`
+- **THEN** subsequent encounters of the same URL SHALL use cached values without new VectorStore calls
 
 #### Scenario: Badges render progressively as batched scores arrive
 - **WHEN** VectorStore scores are computed in batches
 - **THEN** badges SHALL be injected progressively as each batch completes
 - **THEN** only links with scores meeting the visibility threshold SHALL receive badges
-- **THEN** reason text SHALL appear in tooltips as LLM responses return
 
-#### Scenario: ScoringDeps interface unchanged
+#### Scenario: ScoringDeps interface simplified
 - **WHEN** the scoring module is initialized
-- **THEN** `ScoringDeps` SHALL include `scoreText: (text: string) => Promise<number>` which delegates to embedding + VectorStore scoring via the `scoreTopics` RPC handler
-- **THEN** `ScoringDeps` SHALL include `generateReasons` for LLM reason generation
-- **THEN** `ScoringDeps` SHALL still include `cacheGet` and `cachePut`
-- **THEN** the `ScoringDeps` interface SHALL NOT be changed
+- **THEN** `ScoringDeps` SHALL include `scoreText: (text: string) => Promise<number>`
+- **THEN** `ScoringDeps` SHALL include `cacheGet` and `cachePut`
+- **THEN** `ScoringDeps` SHALL NOT include `generateReasons`

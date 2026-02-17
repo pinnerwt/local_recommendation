@@ -43,6 +43,26 @@ Clicking the "Suggested Reply" button SHALL generate a context-aware reply that 
 - **WHEN** the platform has typical reply length conventions (e.g., Twitter ≤280 chars)
 - **THEN** the generated reply SHALL respect those constraints
 
+### Requirement: Reply prompt uses categorical tone directives
+The reply generation system prompt SHALL use categorical labels with descriptive guidance mapped from the user's continuous tone scores, instead of raw interpolated values.
+
+#### Scenario: Reply prompt uses directive mappers not raw values
+- **WHEN** a reply is generated using the LLM
+- **THEN** the system prompt SHALL include the output of `formalityDirective(toneProfile.formality)` (e.g., "Tone: Formal. Use complete sentences, avoid contractions, professional vocabulary.")
+- **THEN** the system prompt SHALL include the output of `sentimentDirective(toneProfile.sentiment)`
+- **THEN** the system prompt SHALL include the output of `verbosityDirective(toneProfile.verbosity)`
+- **THEN** the system prompt SHALL NOT contain raw numeric values like `formality=0.82` or `sentiment=0.65`
+
+#### Scenario: Reply prompt includes emotion labels when present
+- **WHEN** the tone profile has dominant emotions
+- **THEN** the system prompt SHALL include dominant emotion labels (e.g., "Emotions: curiosity, joy.")
+- **THEN** emotions SHALL be formatted as a comma-separated list of labels
+
+#### Scenario: Reply prompt includes platform and length constraints
+- **WHEN** a reply is generated
+- **THEN** the system prompt SHALL include the platform identifier
+- **THEN** if a max length constraint exists for the platform, the prompt SHALL include it
+
 ### Requirement: Mount function wires reply generation pipeline with click handlers
 The auto-interactions feature module `mount()` SHALL wire `ToneProfiler` and `ReplyGenerator` to real dependencies and attach click handlers to injected "Draft Reply" buttons. ToneProfiler SHALL use a local classifier dependency; ReplyGenerator SHALL use an LLM dependency for text generation only.
 
@@ -75,12 +95,6 @@ The auto-interactions feature module `mount()` SHALL wire `ToneProfiler` and `Re
 - **THEN** the system SHALL extract text from `.feed-shared-update-v2__description` elements as thread context
 - **THEN** the detected input element SHALL be the `.comments-comment-texteditor` element
 
-#### Scenario: Reply prompt uses emotion labels instead of commonPhrases
-- **WHEN** a reply is generated using the LLM
-- **THEN** the system prompt SHALL include the dominant emotion labels (e.g., "dominant emotions: curiosity, joy")
-- **THEN** the system prompt SHALL include formality and sentiment values
-- **THEN** the system prompt SHALL NOT reference `commonPhrases`
-
 #### Scenario: Only reply generation uses LLM calls
 - **WHEN** the auto-interactions pipeline runs end-to-end
 - **THEN** `sendMessage('requestCompletion')` SHALL be called exactly once — for reply text generation
@@ -90,3 +104,17 @@ The auto-interactions feature module `mount()` SHALL wire `ToneProfiler` and `Re
 - **WHEN** the LLM call fails during reply generation
 - **THEN** no text SHALL be inserted into the input field
 - **THEN** the button SHALL remain functional for retry
+
+### Requirement: Tone profiler merges numeric fields by averaging
+The `mergeProfiles` function SHALL average numeric formality, sentiment, and verbosity fields when merging an existing profile with an incoming one, instead of overwriting via spread.
+
+#### Scenario: Profile merge averages numeric formality, sentiment, verbosity
+- **WHEN** `mergeProfiles(existing, incoming)` is called with both profiles present
+- **THEN** `merged.formality` SHALL be `(existing.formality + incoming.formality) / 2`
+- **THEN** `merged.sentiment` SHALL be `(existing.sentiment + incoming.sentiment) / 2`
+- **THEN** `merged.verbosity` SHALL be `(existing.verbosity + incoming.verbosity) / 2`
+- **THEN** `merged.emotions` SHALL continue to average EmotionScores per-key as before
+
+#### Scenario: First profile used directly when no existing profile
+- **WHEN** `mergeProfiles(undefined, incoming)` is called
+- **THEN** it SHALL return `incoming` without modification
