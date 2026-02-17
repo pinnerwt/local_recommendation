@@ -1,7 +1,7 @@
 import type { EmotionScores, ToneProfile } from './types.ts';
 
 export const POSITIVE_EMOTIONS = [
-  'admiration', 'amusement', 'approval', 'caring', 'curiosity',
+  'admiration', 'amusement', 'approval', 'caring',
   'desire', 'excitement', 'gratitude', 'joy', 'love',
   'optimism', 'pride', 'relief',
 ] as const;
@@ -10,9 +10,6 @@ export const NEGATIVE_EMOTIONS = [
   'anger', 'annoyance', 'disappointment', 'disapproval', 'disgust',
   'embarrassment', 'fear', 'grief', 'nervousness', 'remorse', 'sadness',
 ] as const;
-
-const FORMAL_EMOTIONS = ['admiration', 'approval', 'gratitude', 'realization', 'caring'];
-const CASUAL_EMOTIONS = ['amusement', 'joy', 'excitement', 'surprise', 'love'];
 
 function sumScores(emotions: EmotionScores, keys: readonly string[]): number {
   let total = 0;
@@ -23,11 +20,16 @@ function sumScores(emotions: EmotionScores, keys: readonly string[]): number {
 }
 
 export function deriveFormality(emotions: EmotionScores): 'formal' | 'casual' | 'mixed' {
-  const formalSum = sumScores(emotions, FORMAL_EMOTIONS);
-  const casualSum = sumScores(emotions, CASUAL_EMOTIONS);
+  if ((emotions['neutral'] ?? 0) > 0.5) return 'formal';
 
-  if (formalSum > casualSum * 1.2) return 'formal';
-  if (casualSum > formalSum * 1.2) return 'casual';
+  const nonNeutral = Object.entries(emotions)
+    .filter(([label]) => label !== 'neutral')
+    .map(([, score]) => score)
+    .sort((a, b) => b - a);
+
+  const top3Sum = nonNeutral.slice(0, 3).reduce((sum, s) => sum + s, 0);
+  if (top3Sum > 1.0) return 'casual';
+
   return 'mixed';
 }
 
@@ -41,8 +43,17 @@ export function deriveSentiment(emotions: EmotionScores): 'positive' | 'neutral'
 }
 
 export function deriveVerbosity(text: string): 'concise' | 'detailed' | 'mixed' {
-  if (text.length < 100) return 'concise';
-  if (text.length > 500) return 'detailed';
+  const sentences = text.split(/[.!?]+/).filter((s) => s.trim().length > 0);
+  if (sentences.length === 0) return 'concise';
+
+  let totalWords = 0;
+  for (const sentence of sentences) {
+    totalWords += sentence.trim().split(/\s+/).filter((w) => w.length > 0).length;
+  }
+  const avgWordsPerSentence = totalWords / sentences.length;
+
+  if (avgWordsPerSentence < 15) return 'concise';
+  if (avgWordsPerSentence > 25) return 'detailed';
   return 'mixed';
 }
 

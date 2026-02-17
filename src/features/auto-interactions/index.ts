@@ -56,8 +56,13 @@ const autoInteractionsModule: FeatureModule = {
         return sendMessage('classifyTone', { text });
       },
       buildProfile: buildToneProfile,
-      loadProfile: async () => undefined,
-      saveProfile: async () => {},
+      loadProfile: async () => {
+        const profile = await sendMessage('loadToneProfile', undefined as never);
+        return profile ?? undefined;
+      },
+      saveProfile: async (profile) => {
+        await sendMessage('saveToneProfile', { profile });
+      },
     });
 
     replyGenerator = new ReplyGenerator(

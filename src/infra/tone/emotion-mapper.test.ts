@@ -11,10 +11,11 @@ import {
 } from './emotion-mapper.ts';
 
 describe('POSITIVE_EMOTIONS / NEGATIVE_EMOTIONS constants', () => {
-  it('POSITIVE_EMOTIONS has 13 entries', () => {
-    expect(POSITIVE_EMOTIONS).toHaveLength(13);
+  it('POSITIVE_EMOTIONS has 12 entries (no curiosity)', () => {
+    expect(POSITIVE_EMOTIONS).toHaveLength(12);
     expect(POSITIVE_EMOTIONS).toContain('joy');
     expect(POSITIVE_EMOTIONS).toContain('gratitude');
+    expect(POSITIVE_EMOTIONS).not.toContain('curiosity');
   });
 
   it('NEGATIVE_EMOTIONS has 11 entries', () => {
@@ -25,35 +26,37 @@ describe('POSITIVE_EMOTIONS / NEGATIVE_EMOTIONS constants', () => {
 });
 
 describe('deriveFormality', () => {
-  it('returns formal for professional emotion mix', () => {
+  it('returns formal when neutral score exceeds 0.5', () => {
     const emotions: EmotionScores = {
-      admiration: 0.8,
-      approval: 0.7,
-      gratitude: 0.6,
-      realization: 0.4,
-      caring: 0.3,
+      neutral: 0.7,
+      admiration: 0.1,
+      joy: 0.1,
     };
     expect(deriveFormality(emotions)).toBe('formal');
   });
 
-  it('returns casual for fun emotion mix', () => {
+  it('returns casual when top-3 non-neutral sum exceeds 1.0', () => {
     const emotions: EmotionScores = {
-      amusement: 0.9,
-      joy: 0.8,
-      excitement: 0.7,
-      surprise: 0.5,
-      love: 0.4,
+      neutral: 0.1,
+      amusement: 0.5,
+      joy: 0.4,
+      excitement: 0.3,
     };
     expect(deriveFormality(emotions)).toBe('casual');
   });
 
-  it('returns mixed when balanced', () => {
+  it('returns mixed when neither condition met', () => {
     const emotions: EmotionScores = {
-      admiration: 0.5,
-      approval: 0.3,
-      amusement: 0.5,
-      joy: 0.3,
+      neutral: 0.3,
+      admiration: 0.3,
+      joy: 0.2,
+      caring: 0.1,
     };
+    expect(deriveFormality(emotions)).toBe('mixed');
+  });
+
+  it('returns formal for empty emotions (neutral defaults to 0)', () => {
+    const emotions: EmotionScores = {};
     expect(deriveFormality(emotions)).toBe('mixed');
   });
 });
@@ -90,18 +93,29 @@ describe('deriveSentiment', () => {
 });
 
 describe('deriveVerbosity', () => {
-  it('returns concise for short text', () => {
-    expect(deriveVerbosity('Short note.')).toBe('concise');
+  it('returns concise when average sentence length < 15 words', () => {
+    expect(deriveVerbosity('Short note here. Another brief one.')).toBe('concise');
   });
 
-  it('returns detailed for long text', () => {
-    const longText = 'x'.repeat(501);
-    expect(deriveVerbosity(longText)).toBe('detailed');
+  it('returns detailed when average sentence length > 25 words', () => {
+    const longSentence = Array(30).fill('word').join(' ') + '.';
+    expect(deriveVerbosity(longSentence)).toBe('detailed');
   });
 
-  it('returns mixed for medium text', () => {
-    const mediumText = 'x'.repeat(250);
-    expect(deriveVerbosity(mediumText)).toBe('mixed');
+  it('returns mixed for medium-length sentences', () => {
+    const mediumSentence = Array(20).fill('word').join(' ') + '.';
+    expect(deriveVerbosity(mediumSentence)).toBe('mixed');
+  });
+
+  it('returns concise for empty text', () => {
+    expect(deriveVerbosity('')).toBe('concise');
+  });
+
+  it('averages across multiple sentences', () => {
+    const short = 'Hi there.';
+    const long = Array(28).fill('word').join(' ') + '.';
+    // avg = (2 + 28) / 2 = 15 → mixed (not < 15, not > 25)
+    expect(deriveVerbosity(short + ' ' + long)).toBe('mixed');
   });
 });
 

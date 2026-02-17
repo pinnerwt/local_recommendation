@@ -1,5 +1,6 @@
 import { defineExtensionMessaging } from '@webext-core/messaging';
 import type { SubscriptionStatus } from '../subscription/types.ts';
+import type { ToneProfile } from '../tone/types.ts';
 
 // ── Domain Types ─────────────────────────────────────────────────────
 
@@ -190,6 +191,8 @@ export interface ProtocolMap {
   fetchPageViaTab(data: { url: string }): { content: string } | null;
 
   classifyTone(data: { text: string }): Record<string, number>;
+  loadToneProfile(): ToneProfile | null;
+  saveToneProfile(data: { profile: ToneProfile }): void;
 }
 
 // ── Messaging Instance ───────────────────────────────────────────────

@@ -106,6 +106,8 @@ describe('background message handlers', () => {
       embedTexts: mock(async (texts: string[]) => texts.map(() => [0.1, 0.2, 0.3])),
       fetchPageViaTab: mock(async (url: string) => ({ content: 'page content for ' + url })),
       classifyTone: mock(async (_text: string) => ({ neutral: 1.0 })),
+      loadToneProfile: mock(async () => null),
+      saveToneProfile: mock(async () => {}),
     };
 
     registerMessageHandlers(deps);
@@ -542,6 +544,30 @@ describe('background message handlers', () => {
     const result = await handler({ data: { text: 'I love this!' } });
     expect(deps.classifyTone).toHaveBeenCalledWith('I love this!');
     expect(result).toEqual({ neutral: 1.0 });
+  });
+
+  it('loadToneProfile forwards to dep and returns profile or null', async () => {
+    const handler = handlers.loadToneProfile as RegisteredHandler<'loadToneProfile'>;
+    expect(handler).toBeDefined();
+
+    const result = await handler({ data: undefined as never });
+    expect(deps.loadToneProfile).toHaveBeenCalled();
+    expect(result).toBeNull();
+  });
+
+  it('saveToneProfile forwards to dep', async () => {
+    const handler = handlers.saveToneProfile as RegisteredHandler<'saveToneProfile'>;
+    expect(handler).toBeDefined();
+
+    const profile = {
+      formality: 'mixed' as const,
+      verbosity: 'concise' as const,
+      sentiment: 'neutral' as const,
+      emotions: { neutral: 1 },
+      dominantEmotions: [],
+    };
+    await handler({ data: { profile } });
+    expect(deps.saveToneProfile).toHaveBeenCalledWith(profile);
   });
 });
 

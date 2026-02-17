@@ -94,6 +94,8 @@ import { createLocalEmbedder } from '../../infra/embedding/local-embedder.ts';
 import { createVectorStore } from '../../infra/vector-store/vector-store.ts';
 import { createPreferenceBatchProcessor, type EngagementEvent } from '../../infra/recommendation/preference-batch-processor.ts';
 import { TonePreferenceTracker } from '../../infra/tone/tone-preference-tracker.ts';
+import { createToneProfileStorage } from '../../infra/tone/tone-profile-storage.ts';
+import type { ToneProfile } from '../../infra/tone/types.ts';
 
 type Period = 'today' | 'week' | 'month' | 'all';
 
@@ -314,6 +316,8 @@ export interface BackgroundHandlerDeps {
   embedTexts: (texts: string[]) => Promise<number[][]>;
   fetchPageViaTab: (url: string) => Promise<{ content: string } | null>;
   classifyTone: (text: string) => Promise<Record<string, number>>;
+  loadToneProfile: () => Promise<ToneProfile | null>;
+  saveToneProfile: (profile: ToneProfile) => Promise<void>;
 }
 
 const ENGAGEMENT_BUFFER_KEY = 'engagement_event_buffer';
@@ -476,6 +480,15 @@ export function createBackgroundHandlerDeps(): BackgroundHandlerDepsResult {
         data: { text },
       });
       return (response as { result: Record<string, number> }).result;
+    },
+    loadToneProfile: async () => {
+      const toneProfileStorage = createToneProfileStorage(toneTrackerDeps);
+      const profile = await toneProfileStorage.load();
+      return profile ?? null;
+    },
+    saveToneProfile: async (profile) => {
+      const toneProfileStorage = createToneProfileStorage(toneTrackerDeps);
+      await toneProfileStorage.save(profile);
     },
     fetchPageViaTab: async (url) => {
       const trimmed = url?.trim();
@@ -982,6 +995,14 @@ export function registerMessageHandlers(
 
   register('classifyTone', async ({ data }) => {
     return deps.classifyTone(data.text);
+  });
+
+  register('loadToneProfile', async () => {
+    return deps.loadToneProfile();
+  });
+
+  register('saveToneProfile', async ({ data }) => {
+    await deps.saveToneProfile(data.profile);
   });
 }
 
