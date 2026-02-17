@@ -66,6 +66,7 @@ import {
   type ExportedData as ExportedDataType,
 } from '../../infra/memory/portability.ts';
 import type { StoreName } from '../../infra/memory/stores.ts';
+import { get as dbGet, put as dbPut } from '../../infra/memory/db.ts';
 import { executeSyncCycle, deleteRemoteData } from './sync-runner.ts';
 import {
   isLicenseCacheValid,
@@ -261,8 +262,7 @@ async function runRecommendations(
     computeToneScore: async (candidate) => {
       if (!candidate.emotions || Object.keys(candidate.emotions).length === 0) return 0;
       if (Object.keys(userEmotionPrefs).length === 0) return 0;
-      const raw = computeCosineSimilarity(candidate.emotions, userEmotionPrefs);
-      return (raw + 1) / 2;
+      return computeCosineSimilarity(candidate.emotions, userEmotionPrefs);
     },
     checkpoint: async (batchIndex, scored, version) => {
       await setScorerCheckpoint({ batchIndex, scored, version });
@@ -310,7 +310,7 @@ export interface BackgroundHandlerDeps {
   cacheExtractionPlan: (domain: string, plan: ExtractionPlan) => Promise<void>;
   getTopicPreferences: () => Promise<Record<string, number>>;
   scoreTopics: (topics: string[]) => Promise<number>;
-  bufferEngagementEvent: (event: { type: 'positive' | 'negative'; topics: string[]; url: string; timestamp: number }) => Promise<void>;
+  bufferEngagementEvent: (event: { type: 'positive' | 'negative'; topics: string[]; url: string; timestamp: number; emotions?: Record<string, number> }) => Promise<void>;
   embedTexts: (texts: string[]) => Promise<number[][]>;
   fetchPageViaTab: (url: string) => Promise<{ content: string } | null>;
   classifyTone: (text: string) => Promise<Record<string, number>>;
@@ -327,6 +327,11 @@ export interface BackgroundHandlerDepsResult {
 
 export function createBackgroundHandlerDeps(): BackgroundHandlerDepsResult {
   const tonePreferenceTracker = new TonePreferenceTracker();
+  const toneTrackerDeps = {
+    get: dbGet as (storeName: 'emotionPreferences', key: string) => Promise<unknown | undefined>,
+    put: dbPut as (storeName: 'emotionPreferences', record: unknown) => Promise<unknown>,
+  };
+  void tonePreferenceTracker.load(toneTrackerDeps);
 
   const embedder = createLocalEmbedder({
     loadModel: async () => {
@@ -453,7 +458,17 @@ export function createBackgroundHandlerDeps(): BackgroundHandlerDepsResult {
       }
       return total;
     },
-    bufferEngagementEvent: (event) => batchProcessor.buffer(event),
+    bufferEngagementEvent: async (event) => {
+      await batchProcessor.buffer(event);
+      if (event.emotions && Object.keys(event.emotions).length > 0) {
+        tonePreferenceTracker.record({
+          type: event.type,
+          emotions: event.emotions,
+          timestamp: event.timestamp,
+        });
+        void tonePreferenceTracker.save(toneTrackerDeps);
+      }
+    },
     embedTexts: (texts) => embedder.embed(texts),
     classifyTone: async (text) => {
       const response = await chrome.runtime.sendMessage({
@@ -953,6 +968,7 @@ export function registerMessageHandlers(
       topics: data.topics,
       url: data.url,
       timestamp: Date.now(),
+      emotions: data.emotions,
     });
   });
 

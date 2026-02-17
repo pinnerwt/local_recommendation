@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach } from 'bun:test';
+import { describe, it, expect, beforeEach, mock } from 'bun:test';
 import type { TonePreferenceEntry } from './types.ts';
-import { TonePreferenceTracker } from './tone-preference-tracker.ts';
+import { TonePreferenceTracker, type TonePreferenceTrackerPersistenceDeps } from './tone-preference-tracker.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HALF_LIFE_MS = 90 * DAY_MS;
@@ -130,5 +130,72 @@ describe('TonePreferenceTracker', () => {
 
     // 0.25 * 1.0 (old positive) + (-1.0 * 1.0) (recent negative) = -0.75
     expect(scores.curiosity).toBeCloseTo(-0.75, 2);
+  });
+
+  describe('save / load persistence', () => {
+    function createMockDeps(): TonePreferenceTrackerPersistenceDeps & { store: Map<string, unknown> } {
+      const store = new Map<string, unknown>();
+      return {
+        store,
+        get: mock(async (_storeName: 'emotionPreferences', key: string) => store.get(key)),
+        put: mock(async (_storeName: 'emotionPreferences', record: unknown) => {
+          const rec = record as { id: string };
+          store.set(rec.id, record);
+          return record;
+        }),
+      };
+    }
+
+    it('save persists entries to storage', async () => {
+      const deps = createMockDeps();
+      tracker.record({ type: 'positive', emotions: { joy: 0.8 }, timestamp: now });
+
+      await tracker.save(deps);
+
+      expect(deps.put).toHaveBeenCalledTimes(1);
+      const stored = deps.store.get('trackerEntries') as { entries: TonePreferenceEntry[] };
+      expect(stored.entries).toHaveLength(1);
+      expect(stored.entries[0]!.emotions.joy).toBe(0.8);
+    });
+
+    it('load restores entries from storage', async () => {
+      const deps = createMockDeps();
+      tracker.record({ type: 'positive', emotions: { joy: 0.8 }, timestamp: now });
+      tracker.record({ type: 'negative', emotions: { anger: 0.5 }, timestamp: now });
+      await tracker.save(deps);
+
+      const newTracker = new TonePreferenceTracker();
+      await newTracker.load(deps);
+
+      expect(newTracker.getEntries()).toHaveLength(2);
+      const scores = newTracker.getEmotionScores(now);
+      expect(scores.joy).toBeCloseTo(0.8, 5);
+      expect(scores.anger).toBeCloseTo(-0.5, 5);
+    });
+
+    it('load on empty storage leaves tracker empty', async () => {
+      const deps = createMockDeps();
+      await tracker.load(deps);
+
+      expect(tracker.getEntries()).toHaveLength(0);
+      expect(tracker.getEmotionScores(now)).toEqual({});
+    });
+
+    it('round-trip preserves emotion scores', async () => {
+      const deps = createMockDeps();
+      tracker.record({ type: 'positive', emotions: { curiosity: 0.9, joy: 0.4 }, timestamp: now - DAY_MS });
+      tracker.record({ type: 'negative', emotions: { anger: 0.7 }, timestamp: now });
+
+      const scoresBefore = tracker.getEmotionScores(now);
+      await tracker.save(deps);
+
+      const restored = new TonePreferenceTracker();
+      await restored.load(deps);
+      const scoresAfter = restored.getEmotionScores(now);
+
+      expect(scoresAfter.curiosity).toBeCloseTo(scoresBefore.curiosity!, 5);
+      expect(scoresAfter.joy).toBeCloseTo(scoresBefore.joy!, 5);
+      expect(scoresAfter.anger).toBeCloseTo(scoresBefore.anger!, 5);
+    });
   });
 });

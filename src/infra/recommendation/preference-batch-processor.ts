@@ -5,6 +5,7 @@ export interface EngagementEvent {
   topics: string[];
   url: string;
   timestamp: number;
+  emotions?: Record<string, number>;
 }
 
 export interface PreferenceBatchDeps {

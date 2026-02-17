@@ -266,12 +266,20 @@ const predictivePreloadModule: FeatureModule = {
 
     contentTracker = createContentItemTracker({
       extractTopics: async (text) => [text],
+      extractEmotions: async (text) => {
+        try {
+          return await sendMessage('classifyTone', { text });
+        } catch {
+          return {};
+        }
+      },
       onPositiveEngagement: (item) => {
         if (item.topics.length > 0) {
           void sendMessage('bufferEngagementEvent', {
             type: 'positive',
             topics: item.topics,
             url: item.url ?? window.location.href,
+            emotions: Object.keys(item.emotions).length > 0 ? item.emotions : undefined,
           });
         }
       },
@@ -281,6 +289,7 @@ const predictivePreloadModule: FeatureModule = {
             type: 'negative',
             topics: item.topics,
             url: item.url ?? window.location.href,
+            emotions: Object.keys(item.emotions).length > 0 ? item.emotions : undefined,
           });
         }
       },

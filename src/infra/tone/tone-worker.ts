@@ -46,6 +46,8 @@ const toneWorkerSelf = globalThis as unknown as {
   postMessage: (message: ToneWorkerResponse) => void;
 };
 
+export type { ToneClassifyRequest, ToneWorkerResponse };
+
 toneWorkerSelf.onmessage = async (event: MessageEvent<ToneClassifyRequest>) => {
   const { id, text } = event.data;
 
