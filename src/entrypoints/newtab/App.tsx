@@ -110,7 +110,9 @@ export default function App() {
         if (cancelled) return;
 
         const items = mapRecommendationsToFeedItems(recs);
-        const feed = assembleFeed(items);
+        const feed = await assembleFeed(items, {
+          embedTexts: async (texts) => sendMessage('embedTexts', { texts }),
+        });
         setAssembled(feed);
         setLoadState('loaded');
       } catch (error) {

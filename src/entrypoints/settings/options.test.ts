@@ -146,6 +146,8 @@ describe('FeatureTogglesSection', () => {
         'web-summaries': false,
       }),
       saveToggle: async () => {},
+      loadShowYellow: async () => true,
+      saveShowYellow: async () => {},
     });
 
     const toggles = await section.load();
@@ -158,6 +160,8 @@ describe('FeatureTogglesSection', () => {
     const section = createFeatureTogglesSection({
       loadToggles: async () => ({ ...DEFAULT_TOGGLES }),
       saveToggle,
+      loadShowYellow: async () => true,
+      saveShowYellow: async () => {},
     });
 
     await section.load();

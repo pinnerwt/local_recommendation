@@ -51,14 +51,16 @@ function ParticleField() {
 
   useFrame((state) => {
     if (!material) return;
+    const u = material.uniforms;
+    if (!u.uTime || !u.uTransition || !u.uPointer) return;
 
-    material.uniforms.uTime.value = state.clock.elapsedTime;
-    material.uniforms.uTransition.value = scrollRef.current;
+    u.uTime.value = state.clock.elapsedTime;
+    u.uTransition.value = scrollRef.current;
 
     pointerVec.set(mouseNdc.current.x, mouseNdc.current.y);
     raycaster.setFromCamera(pointerVec, camera);
     raycaster.ray.intersectPlane(zPlane, intersectPoint);
-    material.uniforms.uPointer.value.set(intersectPoint.x, intersectPoint.y);
+    u.uPointer.value.set(intersectPoint.x, intersectPoint.y);
   });
 
   return (

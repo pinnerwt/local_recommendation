@@ -22,7 +22,7 @@ function getRetentionDays(key: keyof typeof RETENTION_DAYS_BASE): number {
   return reducedRetention ? Math.floor(baseValue / 2) : baseValue;
 }
 
-export const RETENTION_DAYS: Record<string, number> = new Proxy(RETENTION_DAYS_BASE, {
+export const RETENTION_DAYS: { readonly [K in keyof typeof RETENTION_DAYS_BASE]: number } = new Proxy(RETENTION_DAYS_BASE, {
   get(target, prop: string | symbol) {
     if (typeof prop === 'string' && prop in target) {
       return getRetentionDays(prop as keyof typeof RETENTION_DAYS_BASE);

@@ -23,9 +23,9 @@ describe('buildParticleAttributes', () => {
 
   it('positions are within spherical volume (radius 0–5)', () => {
     for (let i = 0; i < COUNT; i++) {
-      const x = attrs.positions[i * 3];
-      const y = attrs.positions[i * 3 + 1];
-      const z = attrs.positions[i * 3 + 2];
+      const x = attrs.positions[i * 3]!;
+      const y = attrs.positions[i * 3 + 1]!;
+      const z = attrs.positions[i * 3 + 2]!;
       const r = Math.sqrt(x * x + y * y + z * z);
       expect(r).toBeLessThanOrEqual(5);
     }
