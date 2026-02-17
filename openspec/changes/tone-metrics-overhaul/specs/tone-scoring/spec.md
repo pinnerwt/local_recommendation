@@ -13,8 +13,8 @@ The system SHALL provide a `computeFormality(text: string): number` function tha
 #### Scenario: Lexical formality computed from surface features
 - **WHEN** `computeLexicalFormality(text)` is called
 - **THEN** the system SHALL measure contraction density (n't, 're, 'll, 've, 'm, 'd, 's per word)
-- **THEN** the system SHALL measure first/second person pronoun density (I, me, my, you, your, we, us, our per word)
-- **THEN** the system SHALL count slang markers from a hardcoded set (gonna, wanna, dunno, ain't, gotta, kinda, sorta, lol, omg, btw, tbh, imo, ngl, fr, bruh, nah, yep, yeah, nope)
+- **THEN** the system SHALL measure first/second person pronoun density (I, me, my, mine, myself, you, your, yours, yourself, we, us, our, ours, ourselves per word)
+- **THEN** the system SHALL count slang markers from a hardcoded set (gonna, wanna, dunno, ain't, gotta, kinda, sorta, lol, omg, btw, tbh, imo, ngl, fr, bruh, nah, yep, yeah, nope, hey, yo, idk, smh)
 - **THEN** the system SHALL measure exclamation mark density
 - **THEN** the result SHALL be `1.0 − (contractionPenalty + pronounPenalty + slangPenalty + exclamationPenalty)` clamped to [0, 1]
 
@@ -125,17 +125,17 @@ The system SHALL provide three mapper functions that convert continuous 0–1 to
 - **WHEN** `formalityDirective(score)` is called with score > 0.7
 - **THEN** it SHALL return a string containing "Formal" and guidance about complete sentences, avoiding contractions, professional vocabulary
 - **WHEN** score is > 0.4 and ≤ 0.7
-- **THEN** it SHALL return a string containing "Neutral" and guidance about natural language, balanced formality
+- **THEN** it SHALL return a string containing "Balanced" and guidance about professional clarity with approachable, natural phrasing
 - **WHEN** score is ≤ 0.4
 - **THEN** it SHALL return a string containing "Casual" and guidance about conversational style, contractions encouraged
 
 #### Scenario: Sentiment directive maps to three tiers
 - **WHEN** `sentimentDirective(score)` is called with score > 0.65
-- **THEN** it SHALL return a string containing "positive" and guidance about encouraging, optimistic language
+- **THEN** it SHALL return a string containing "Warm" and guidance about positivity, encouragement, and genuine supportiveness
 - **WHEN** score is > 0.35 and ≤ 0.65
-- **THEN** it SHALL return a string containing "Balanced" and guidance about neutral, even-handed language
+- **THEN** it SHALL return a string containing "Neutral" and guidance about objective, even-handed, and matter-of-fact perspective
 - **WHEN** score is ≤ 0.35
-- **THEN** it SHALL return a string containing "Serious" and guidance about acknowledging concerns, solution-focused
+- **THEN** it SHALL return a string containing "Critical" and guidance about direct, analytical, and constructively critical voice
 
 #### Scenario: Verbosity directive maps to three tiers
 - **WHEN** `verbosityDirective(score)` is called with score > 0.6

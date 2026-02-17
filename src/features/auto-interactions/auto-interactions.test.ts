@@ -439,6 +439,47 @@ describe('auto-interactions module wiring', () => {
     }
   });
 
+  it('reply prompt uses directive text, not raw numeric values', async () => {
+    installDom(
+      `
+      <div id="container"></div>
+      <div class="timeline-comment"><div class="comment-body">Thread context</div></div>
+      <textarea name="comment[body]"></textarea>
+      `,
+      'https://github.com/openai/openai/issues/42',
+    );
+
+    sendMessageMock.mockImplementation(
+      (async (type: string) => {
+        if (type === 'loadToneProfile') return null;
+        if (type === 'saveToneProfile') return undefined;
+        if (type === 'requestCompletion') return 'Directive reply';
+        return undefined;
+      }) as typeof sendMessageMock,
+    );
+
+    const container = document.getElementById('container') as HTMLDivElement;
+    autoInteractionsModule.mount(container);
+
+    const button = container.querySelector('button') as HTMLButtonElement;
+    button.click();
+    await flushMicrotasks();
+
+    const calls = sendMessageMock.mock.calls as unknown as unknown[][];
+    const completionCall = calls.find(
+      (call) => call[0] === 'requestCompletion',
+    );
+    expect(completionCall).toBeDefined();
+
+    const args = completionCall![1] as { messages: Array<{ role: string; content: string }> };
+    const systemContent = args.messages[0]!.content;
+
+    expect(systemContent).toMatch(/tone/i);
+    expect(systemContent).not.toMatch(/formality=\d/);
+    expect(systemContent).not.toMatch(/sentiment=\d/);
+    expect(systemContent).not.toMatch(/verbosity=\d/);
+  });
+
   it('click handler does not insert when generate fails', async () => {
     installDom(
       `

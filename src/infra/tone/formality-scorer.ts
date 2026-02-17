@@ -45,18 +45,18 @@ export function computeLexicalFormality(text: string): number {
   const contractionCount = (
     lower.match(/\b\w+n't\b|\b\w+'(re|ve|ll|d|m|s)\b/g) ?? []
   ).length;
-  const firstPersonCount = (
-    lower.match(/\b(i|me|my|mine|myself)\b/g) ?? []
+  const pronounCount = (
+    lower.match(/\b(i|me|my|mine|myself|you|your|yours|yourself|we|us|our|ours|ourselves)\b/g) ?? []
   ).length;
   const exclamationCount = (text.match(/!/g) ?? []).length;
   const slangCount = (
     lower.match(
-      /\b(lol|omg|btw|idk|smh|tbh|ngl|bruh|gonna|wanna|gotta|kinda|sorta|dunno|yeah|yep|nope|hey|yo)\b/g,
+      /\b(lol|omg|btw|idk|smh|tbh|ngl|bruh|gonna|wanna|gotta|kinda|sorta|dunno|yeah|yep|nope|hey|yo|ain't|imo|fr|nah)\b/g,
     ) ?? []
   ).length;
 
   const informalDensity =
-    (contractionCount + firstPersonCount + exclamationCount + slangCount) /
+    (contractionCount + pronounCount + exclamationCount + slangCount) /
     words.length;
 
   return Math.max(0, Math.min(1, 1 - informalDensity * 3));
