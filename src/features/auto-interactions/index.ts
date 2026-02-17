@@ -4,6 +4,11 @@ import { createLogger } from '../../infra/logging/logger.ts';
 import { detectCommentInputs } from './reply-detector.ts';
 import { ToneProfiler } from './tone-profiler.ts';
 import { buildToneProfile } from '../../infra/tone/emotion-mapper.ts';
+import {
+  formalityDirective,
+  sentimentDirective,
+  verbosityDirective,
+} from '../../infra/tone/prompt-directives.ts';
 import { ReplyGenerator } from './reply-generator.ts';
 
 const SOCIAL_PLATFORMS = ['github.com', 'linkedin.com'];
@@ -72,8 +77,8 @@ const autoInteractionsModule: FeatureModule = {
             messages: [
               {
                 role: 'system',
-                content: `Generate a reply matching this tone: formality=${params.toneProfile.formality}, sentiment=${params.toneProfile.sentiment}, verbosity=${params.toneProfile.verbosity}${params.toneProfile.dominantEmotions.length > 0 ? `, emotions=${params.toneProfile.dominantEmotions.map(e => e.label).join(',')}` : ''}. Platform: ${params.platform}. ${
-                  params.maxLength ? `Max ${params.maxLength} chars.` : ''
+                content: `Generate a reply matching this tone:\n${formalityDirective(params.toneProfile.formality)}\n${sentimentDirective(params.toneProfile.sentiment)}\n${verbosityDirective(params.toneProfile.verbosity)}${params.toneProfile.dominantEmotions.length > 0 ? `\nEmotions: ${params.toneProfile.dominantEmotions.map(e => e.label).join(', ')}` : ''}\nPlatform: ${params.platform}.${
+                  params.maxLength ? ` Max ${params.maxLength} chars.` : ''
                 }`,
               },
               { role: 'user', content: params.threadContext },

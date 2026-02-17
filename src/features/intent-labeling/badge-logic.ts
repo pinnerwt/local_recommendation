@@ -16,9 +16,9 @@ export function getBadgeColor(score: number | null): BadgeColor | null {
   return null;
 }
 
-export function getBadgeTooltip(score: number, reason: string): string {
+export function getBadgeTooltip(score: number): string {
   if (score >= 0.5) {
-    return `High relevance - ${reason}`;
+    return `High relevance (${Math.round(score * 100)}%)`;
   }
-  return `Moderate relevance - ${reason}`;
+  return `Moderate relevance (${Math.round(score * 100)}%)`;
 }

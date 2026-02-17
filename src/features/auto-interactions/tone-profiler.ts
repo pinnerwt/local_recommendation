@@ -62,5 +62,11 @@ function mergeProfiles(
     merged[key] = ((existing.emotions[key] ?? 0) + (incoming.emotions[key] ?? 0)) / 2;
   }
 
-  return { ...incoming, emotions: merged };
+  return {
+    formality: (existing.formality + incoming.formality) / 2,
+    sentiment: (existing.sentiment + incoming.sentiment) / 2,
+    verbosity: (existing.verbosity + incoming.verbosity) / 2,
+    emotions: merged,
+    dominantEmotions: incoming.dominantEmotions,
+  };
 }

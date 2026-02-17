@@ -560,9 +560,9 @@ describe('background message handlers', () => {
     expect(handler).toBeDefined();
 
     const profile = {
-      formality: 'mixed' as const,
-      verbosity: 'concise' as const,
-      sentiment: 'neutral' as const,
+      formality: 0.5,
+      verbosity: 0.3,
+      sentiment: 0.469,
       emotions: { neutral: 1 },
       dominantEmotions: [],
     };

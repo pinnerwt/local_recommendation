@@ -7,9 +7,9 @@ import {
 } from './tone-profile-storage.ts';
 
 const sampleProfile: ToneProfile = {
-  formality: 'casual',
-  verbosity: 'concise',
-  sentiment: 'positive',
+  formality: 0.2,
+  verbosity: 0.3,
+  sentiment: 0.8,
   emotions: { joy: 0.8, optimism: 0.6 },
   dominantEmotions: [
     { label: 'joy', score: 0.8 },

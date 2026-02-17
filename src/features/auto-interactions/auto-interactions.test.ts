@@ -55,9 +55,9 @@ describe('ToneProfiler', () => {
 
   const joyEmotions: EmotionScores = { joy: 0.8, optimism: 0.6, neutral: 0.1 };
   const builtProfile: ToneProfile = {
-    formality: 'casual',
-    verbosity: 'concise',
-    sentiment: 'positive',
+    formality: 0.2,
+    verbosity: 0.3,
+    sentiment: 0.8,
     emotions: joyEmotions,
     dominantEmotions: [
       { label: 'joy', score: 0.8 },
@@ -91,9 +91,9 @@ describe('ToneProfiler', () => {
       text === 'text1' ? emotions1 : emotions2,
     );
     buildProfile.mockImplementation((emotions: EmotionScores) => ({
-      formality: 'mixed' as const,
-      verbosity: 'mixed' as const,
-      sentiment: 'neutral' as const,
+      formality: 0.5,
+      verbosity: 0.5,
+      sentiment: 0.5,
       emotions,
       dominantEmotions: [],
     }));
@@ -107,9 +107,9 @@ describe('ToneProfiler', () => {
 
   it('merges incoming profile with existing by averaging emotions', async () => {
     const existingProfile: ToneProfile = {
-      formality: 'formal',
-      verbosity: 'detailed',
-      sentiment: 'neutral',
+      formality: 0.8,
+      verbosity: 0.7,
+      sentiment: 0.5,
       emotions: { joy: 0.2, anger: 0.8 },
       dominantEmotions: [{ label: 'anger', score: 0.8 }],
     };
@@ -118,9 +118,9 @@ describe('ToneProfiler', () => {
     profiler = new ToneProfiler(deps);
 
     buildProfile.mockImplementation((emotions: EmotionScores) => ({
-      formality: 'casual' as const,
-      verbosity: 'concise' as const,
-      sentiment: 'positive' as const,
+      formality: 0.2,
+      verbosity: 0.3,
+      sentiment: 0.8,
       emotions,
       dominantEmotions: [],
     }));
@@ -129,13 +129,16 @@ describe('ToneProfiler', () => {
 
     expect(result.emotions.joy).toBeCloseTo((0.2 + 0.8) / 2, 5);
     expect(result.emotions.anger).toBeCloseTo((0.8 + 0) / 2, 5);
+    expect(result.formality).toBeCloseTo((0.8 + 0.2) / 2, 5);
+    expect(result.verbosity).toBeCloseTo((0.7 + 0.3) / 2, 5);
+    expect(result.sentiment).toBeCloseTo((0.5 + 0.8) / 2, 5);
   });
 
   it('returns existing profile if no new texts', async () => {
     const existing: ToneProfile = {
-      formality: 'mixed',
-      verbosity: 'mixed',
-      sentiment: 'critical',
+      formality: 0.5,
+      verbosity: 0.5,
+      sentiment: 0.2,
       emotions: { anger: 0.7 },
       dominantEmotions: [{ label: 'anger', score: 0.7 }],
     };
@@ -153,9 +156,9 @@ describe('ToneProfiler', () => {
   it('returns default profile if no texts and no existing profile', async () => {
     const result = await profiler.refresh([]);
 
-    expect(result.formality).toBe('mixed');
-    expect(result.verbosity).toBe('mixed');
-    expect(result.sentiment).toBe('neutral');
+    expect(result.formality).toBe(0.5);
+    expect(result.verbosity).toBe(0.5);
+    expect(result.sentiment).toBe(0.469);
     expect(result.emotions).toBeDefined();
     expect(result.dominantEmotions).toEqual([]);
   });
@@ -206,9 +209,9 @@ describe('ReplyGenerator', () => {
   let generator: ReplyGenerator;
 
   const toneProfile: ToneProfile = {
-    formality: 'casual',
-    verbosity: 'concise',
-    sentiment: 'positive',
+    formality: 0.2,
+    verbosity: 0.3,
+    sentiment: 0.8,
     emotions: { joy: 0.8, optimism: 0.6 },
     dominantEmotions: [
       { label: 'joy', score: 0.8 },
@@ -403,9 +406,9 @@ describe('auto-interactions module wiring', () => {
     );
 
     const refreshSpy = mock(async () => ({
-      formality: 'mixed' as const,
-      verbosity: 'mixed' as const,
-      sentiment: 'neutral' as const,
+      formality: 0.5,
+      verbosity: 0.5,
+      sentiment: 0.469,
       emotions: {},
       dominantEmotions: [],
     }));

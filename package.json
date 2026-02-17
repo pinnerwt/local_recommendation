@@ -14,6 +14,7 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@types/turndown": "^5.0.6",
+    "@types/wink-pos-tagger": "^2.2.6",
     "@wxt-dev/module-react": "^1.1.5",
     "chrome-types": "^0.1.415",
     "fake-indexeddb": "^6.2.5",
@@ -30,6 +31,7 @@
     "idb": "^8.0.3",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "turndown": "^7.2.2"
+    "turndown": "^7.2.2",
+    "wink-pos-tagger": "^2.2.2"
   }
 }

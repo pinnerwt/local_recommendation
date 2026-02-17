@@ -4,14 +4,11 @@ import type { ExtractionPlan } from '../../infra/messaging/contracts.ts';
 import { getBadgeColor, getBadgeTooltip, type BadgeColor } from './badge-logic.ts';
 import { detectLinkHeavyPage } from './page-detector.ts';
 import { scoreLinks, type ScoringDeps } from './scoring.ts';
-import { extractJsonFromLlm } from '../../infra/llm/extract-json.ts';
-import { splitIntoParagraphs } from '../../infra/extraction/paragraph-splitter.ts';
+
 
 const INTENT_BADGE_ATTR = 'data-intent-badge';
 
 const cache = new Map<string, { score: number; reason: string }>();
-let cachedParagraphs: string[] | null = null;
-
 const BADGE_HEX_BY_COLOR: Record<BadgeColor, string> = {
   green: '#22c55e',
   yellow: '#eab308',
@@ -37,55 +34,6 @@ function toScoringLinks(anchors: HTMLAnchorElement[]): Array<{ url: string; text
     url: anchor.href,
     text: (anchor.textContent ?? '').trim(),
   }));
-}
-
-async function generateReasons(
-  links: Array<{ url: string; text: string; score: number }>,
-): Promise<Array<{ url: string; reason: string }>> {
-  if (!cachedParagraphs) {
-    cachedParagraphs = splitIntoParagraphs({
-      getContentElement: () => document.body,
-      getStripSelectors: () => ['nav', 'footer', 'aside', '.sidebar', '[role="navigation"]'],
-    });
-  }
-
-  const topicContext =
-    cachedParagraphs.length > 0
-      ? `Generate a brief relevance reason for each link relative to the following page context:\n${cachedParagraphs.slice(0, 3).join('\n\n')}`
-      : "Generate a brief relevance reason for each link relative to the page content.";
-
-  const response = await sendMessage('requestCompletion', {
-    messages: [
-      {
-        role: 'system',
-        content: `${topicContext} Return a JSON array where each element has {url, reason}.`,
-      },
-      {
-        role: 'user',
-        content: JSON.stringify(links.map((l) => ({ url: l.url, text: l.text, score: l.score }))),
-      },
-    ],
-    featureId: 'intent-labeling',
-  });
-
-  const parsed = JSON.parse(extractJsonFromLlm(response)) as unknown;
-  if (!Array.isArray(parsed)) {
-    return [];
-  }
-
-  return parsed.flatMap((item) => {
-    if (
-      typeof item === 'object' &&
-      item !== null &&
-      'url' in item &&
-      'reason' in item &&
-      typeof item.url === 'string' &&
-      typeof item.reason === 'string'
-    ) {
-      return [{ url: item.url, reason: item.reason }];
-    }
-    return [];
-  });
 }
 
 const intentLabelingModule: FeatureModule = {
@@ -134,7 +82,6 @@ const intentLabelingModule: FeatureModule = {
           const result = await sendMessage('scoreTopics', { topics: [text] });
           return result;
         },
-        generateReasons,
         cacheGet: async (url) => cache.get(url),
         cachePut: async (url, score, reason) => {
           cache.set(url, { score, reason });
@@ -171,7 +118,7 @@ const intentLabelingModule: FeatureModule = {
             badge.style.background = BADGE_HEX_BY_COLOR[color];
           }
 
-          badge.title = getBadgeTooltip(item.score, item.reason);
+          badge.title = getBadgeTooltip(item.score);
         }
       });
     })();
@@ -182,7 +129,6 @@ const intentLabelingModule: FeatureModule = {
       badge.remove();
     }
     cache.clear();
-    cachedParagraphs = null;
   },
 };
 

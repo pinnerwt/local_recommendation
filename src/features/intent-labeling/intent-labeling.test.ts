@@ -69,13 +69,13 @@ describe('badge logic', () => {
   });
 
   it('tooltip shows High relevance for green score', () => {
-    const tooltip = getBadgeTooltip(0.64, 'Matches current project context');
-    expect(tooltip).toBe('High relevance - Matches current project context');
+    const tooltip = getBadgeTooltip(0.64);
+    expect(tooltip).toBe('High relevance (64%)');
   });
 
   it('tooltip shows Moderate relevance for yellow score', () => {
-    const tooltip = getBadgeTooltip(0.3, 'Partial topical overlap');
-    expect(tooltip).toBe('Moderate relevance - Partial topical overlap');
+    const tooltip = getBadgeTooltip(0.3);
+    expect(tooltip).toBe('Moderate relevance (30%)');
   });
 });
 
@@ -85,12 +85,6 @@ describe('batched scoring', () => {
   beforeEach(() => {
     deps = {
       scoreText: mock(async (_text: string) => 0.2),
-      generateReasons: mock(async (links: Array<{ url: string; text: string; score: number }>) =>
-        links.map((link) => ({
-          url: link.url,
-          reason: `Scored ${link.url}`,
-        })),
-      ),
       cacheGet: mock(async () => undefined),
       cachePut: mock(async () => {}),
     };
@@ -100,10 +94,6 @@ describe('batched scoring', () => {
     await scoreLinks(makeLinks(21), deps, { batchSize: 5 });
 
     expect(deps.scoreText).toHaveBeenCalledTimes(21);
-    expect(deps.generateReasons).toHaveBeenCalledTimes(3);
-    expect((deps.generateReasons as ReturnType<typeof mock>).mock.calls[0]?.[0]).toHaveLength(10);
-    expect((deps.generateReasons as ReturnType<typeof mock>).mock.calls[1]?.[0]).toHaveLength(10);
-    expect((deps.generateReasons as ReturnType<typeof mock>).mock.calls[2]?.[0]).toHaveLength(1);
   });
 
   it('returns cached score without LLM call', async () => {
@@ -119,7 +109,6 @@ describe('batched scoring', () => {
       },
     ]);
     expect(deps.scoreText).not.toHaveBeenCalled();
-    expect(deps.generateReasons).not.toHaveBeenCalled();
     expect(deps.cachePut).not.toHaveBeenCalled();
   });
 
@@ -132,12 +121,12 @@ describe('batched scoring', () => {
     expect(deps.cachePut).toHaveBeenCalledWith(
       'https://example.com/1',
       0.2,
-      'Scored https://example.com/1',
+      'Relevance score computed',
     );
     expect(deps.cachePut).toHaveBeenCalledWith(
       'https://example.com/2',
       0.2,
-      'Scored https://example.com/2',
+      'Relevance score computed',
     );
   });
 
@@ -152,8 +141,6 @@ describe('batched scoring', () => {
     const result = await scoreLinks(makeLinks(3), deps, { batchSize: 10 });
 
     expect(deps.scoreText).toHaveBeenCalledTimes(2);
-    expect(deps.generateReasons).toHaveBeenCalledTimes(1);
-    expect((deps.generateReasons as ReturnType<typeof mock>).mock.calls[0]?.[0]).toHaveLength(2);
     expect(result[0]).toEqual({
       url: 'https://example.com/1',
       score: 0.91,
@@ -165,9 +152,6 @@ describe('batched scoring', () => {
     await scoreLinks(makeLinks(25), deps);
 
     expect(deps.scoreText).toHaveBeenCalledTimes(25);
-    expect(deps.generateReasons).toHaveBeenCalledTimes(2);
-    expect((deps.generateReasons as ReturnType<typeof mock>).mock.calls[0]?.[0]).toHaveLength(15);
-    expect((deps.generateReasons as ReturnType<typeof mock>).mock.calls[1]?.[0]).toHaveLength(10);
   });
 });
 
@@ -257,87 +241,4 @@ describe('intent labeling ExtractionPlan integration', () => {
   });
 });
 
-describe('intent labeling prompt context', () => {
-  let intentLabelingModule: (typeof import('./index.ts'))['default'];
 
-  beforeEach(async () => {
-    if (typeof globalThis.document === 'undefined') {
-      const { document: doc, window: win } = parseHTML('<!DOCTYPE html><html><body></body></html>');
-      globalThis.document = doc as unknown as Document;
-      globalThis.window = win as unknown as Window & typeof globalThis;
-    }
-    if (!intentLabelingModule) {
-      ({ default: intentLabelingModule } = await import('./index.ts'));
-    }
-    sendMessageMock.mockReset();
-    sendMessageMock.mockImplementation(async (type: string) => {
-      if (type === 'scoreTopics') return 0;
-      if (type === 'getSettings') return { llm: { url: '', apiKey: '', model: '' }, breathingLightColor: '#3b82f6', breathingLightEnabled: true, showYellowBadges: false };
-      return '[]';
-    });
-    intentLabelingModule.unmount();
-  });
-
-  it('includes page topics in generateReasons system prompt', async () => {
-    const { document, window } = parseHTML(`<!DOCTYPE html><html><body>
-      <main>
-        <p>astronomy telescope galaxy astronomy telescope stargazing</p>
-        ${Array.from({ length: 11 }, (_, i) => `<a href="https://example.com/${i + 1}">astronomy link ${i + 1}</a>`).join('')}
-      </main>
-    </body></html>`);
-    globalThis.document = document as unknown as Document;
-    globalThis.window = window as unknown as Window & typeof globalThis;
-
-    intentLabelingModule.mount(document.body as unknown as HTMLElement);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(sendMessageMock).toHaveBeenCalledWith('requestCompletion', expect.any(Object));
-    const completionCall = (sendMessageMock.mock.calls as unknown[][]).find((c) => c[0] === 'requestCompletion');
-    const call = completionCall?.[1] as { messages?: Array<{ role: string; content: string }> } | undefined;
-    const systemPrompt = call?.messages?.find((message) => message.role === 'system')?.content ?? '';
-    expect(systemPrompt).toContain('astronomy');
-    expect(systemPrompt).toContain('telescope');
-  });
-
-  it('parses markdown-fenced JSON reasons from LLM and updates badges', async () => {
-    let scoreCallIndex = 0;
-    sendMessageMock.mockImplementation(async (type: string) => {
-      if (type === 'scoreTopics') {
-        const raw = scoreCallIndex < 4 ? 0.7 : -0.1;
-        scoreCallIndex++;
-        return raw;
-      }
-      if (type === 'getSettings') return { llm: { url: '', apiKey: '', model: '' }, breathingLightColor: '#3b82f6', breathingLightEnabled: true, showYellowBadges: false };
-      const reasons = Array.from({ length: 11 }, (_, i) => ({
-        url: `https://example.com/${i + 1}`,
-        reason: 'Scored',
-      }));
-      return '```json\n' + JSON.stringify(reasons) + '\n```';
-    });
-
-    const { document, window } = parseHTML(`<!DOCTYPE html><html><body>
-      <main>
-        <p>astronomy telescope galaxy astronomy telescope stargazing</p>
-        ${Array.from({ length: 11 }, (_, i) => `<a href="https://example.com/${i + 1}">link ${i + 1}</a>`).join('')}
-      </main>
-    </body></html>`);
-    globalThis.document = document as unknown as Document;
-    globalThis.window = window as unknown as Window & typeof globalThis;
-
-    intentLabelingModule.mount(document.body as unknown as HTMLElement);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    const badges = document.querySelectorAll('[data-intent-badge]');
-    expect(badges.length).toBe(4);
-
-    const greenBadges = [...badges].filter(
-      (b) => (b as unknown as HTMLElement).style.background === '#22c55e',
-    );
-    const yellowBadges = [...badges].filter(
-      (b) => (b as unknown as HTMLElement).style.background === '#eab308',
-    );
-
-    expect(greenBadges.length).toBe(4);
-    expect(yellowBadges.length).toBe(0);
-  });
-});

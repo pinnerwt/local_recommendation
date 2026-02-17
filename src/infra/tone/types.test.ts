@@ -88,9 +88,9 @@ describe('Tone Types', () => {
   describe('ToneProfile interface', () => {
     it('should have correct shape with formality, verbosity, sentiment, emotions, dominantEmotions', () => {
       const profile: ToneProfile = {
-        formality: 'mixed',
-        verbosity: 'mixed',
-        sentiment: 'neutral',
+        formality: 0.5,
+        verbosity: 0.5,
+        sentiment: 0.469,
         emotions: DEFAULT_EMOTION_SCORES,
         dominantEmotions: [],
       };
@@ -103,45 +103,51 @@ describe('Tone Types', () => {
       expect(profile).not.toHaveProperty('commonPhrases');
     });
 
-    it('should accept valid formality values', () => {
+    it('should accept numeric formality values in [0, 1]', () => {
       const profile: ToneProfile = {
-        formality: 'formal',
-        verbosity: 'concise',
-        sentiment: 'positive',
+        formality: 0.8,
+        verbosity: 0.3,
+        sentiment: 0.8,
         emotions: DEFAULT_EMOTION_SCORES,
         dominantEmotions: [{ label: 'joy', score: 0.9 }],
       };
-      expect(['formal', 'casual', 'mixed']).toContain(profile.formality);
+      expect(typeof profile.formality).toBe('number');
+      expect(profile.formality).toBeGreaterThanOrEqual(0);
+      expect(profile.formality).toBeLessThanOrEqual(1);
     });
 
-    it('should accept valid verbosity values', () => {
+    it('should accept numeric verbosity values in [0, 1]', () => {
       const profile: ToneProfile = {
-        formality: 'casual',
-        verbosity: 'detailed',
-        sentiment: 'critical',
+        formality: 0.2,
+        verbosity: 0.7,
+        sentiment: 0.2,
         emotions: DEFAULT_EMOTION_SCORES,
         dominantEmotions: [],
       };
-      expect(['concise', 'detailed', 'mixed']).toContain(profile.verbosity);
+      expect(typeof profile.verbosity).toBe('number');
+      expect(profile.verbosity).toBeGreaterThanOrEqual(0);
+      expect(profile.verbosity).toBeLessThanOrEqual(1);
     });
 
-    it('should accept valid sentiment values', () => {
+    it('should accept numeric sentiment values in [0, 1]', () => {
       const profile: ToneProfile = {
-        formality: 'mixed',
-        verbosity: 'mixed',
-        sentiment: 'positive',
+        formality: 0.5,
+        verbosity: 0.5,
+        sentiment: 0.8,
         emotions: DEFAULT_EMOTION_SCORES,
         dominantEmotions: [],
       };
-      expect(['positive', 'neutral', 'critical']).toContain(profile.sentiment);
+      expect(typeof profile.sentiment).toBe('number');
+      expect(profile.sentiment).toBeGreaterThanOrEqual(0);
+      expect(profile.sentiment).toBeLessThanOrEqual(1);
     });
   });
 
   describe('DEFAULT_TONE_PROFILE', () => {
     it('should have correct default shape', () => {
-      expect(DEFAULT_TONE_PROFILE).toHaveProperty('formality', 'mixed');
-      expect(DEFAULT_TONE_PROFILE).toHaveProperty('verbosity', 'mixed');
-      expect(DEFAULT_TONE_PROFILE).toHaveProperty('sentiment', 'neutral');
+      expect(DEFAULT_TONE_PROFILE).toHaveProperty('formality', 0.5);
+      expect(DEFAULT_TONE_PROFILE).toHaveProperty('verbosity', 0.5);
+      expect(DEFAULT_TONE_PROFILE).toHaveProperty('sentiment', 0.469);
       expect(DEFAULT_TONE_PROFILE).toHaveProperty('emotions');
       expect(DEFAULT_TONE_PROFILE).toHaveProperty('dominantEmotions');
     });

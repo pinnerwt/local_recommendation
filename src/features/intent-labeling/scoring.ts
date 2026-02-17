@@ -1,6 +1,5 @@
 export interface ScoringDeps {
   scoreText: (text: string) => Promise<number>;
-  generateReasons: (links: Array<{ url: string; text: string; score: number }>) => Promise<Array<{ url: string; reason: string }>>;
   cacheGet: (url: string) => Promise<{ score: number; reason: string } | undefined>;
   cachePut: (url: string, score: number, reason: string) => Promise<void>;
 }
@@ -103,11 +102,8 @@ export async function scoreLinks(
       scored.push({ url: link.url, text: link.text, score: raw });
     }
 
-    const reasons = await deps.generateReasons(scored);
-    const reasonByUrl = new Map(reasons.map((r) => [r.url, r.reason]));
-
     for (const item of scored) {
-      const reason = reasonByUrl.get(item.url) ?? 'Relevance score computed';
+      const reason = 'Relevance score computed';
       byUrl.set(item.url, {
         url: item.url,
         score: item.score,

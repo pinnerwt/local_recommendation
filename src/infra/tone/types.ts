@@ -79,15 +79,13 @@ export const DEFAULT_EMOTION_SCORES: EmotionScores = {
  * Includes formality level, verbosity, sentiment, and detected emotions.
  */
 export interface ToneProfile {
-  /** Formality level: formal, casual, or mixed */
-  formality: 'formal' | 'casual' | 'mixed';
-  /** Verbosity level: concise, detailed, or mixed */
-  verbosity: 'concise' | 'detailed' | 'mixed';
-  /** Overall sentiment: positive, neutral, or critical */
-  sentiment: 'positive' | 'neutral' | 'critical';
-  /** Scores for all 28 emotions */
+  /** 0 = casual, 1 = formal */
+  formality: number;
+  /** 0 = concise, 1 = verbose */
+  verbosity: number;
+  /** 0 = negative, 1 = positive */
+  sentiment: number;
   emotions: EmotionScores;
-  /** Top emotions sorted by score (highest first) */
   dominantEmotions: Array<{ label: string; score: number }>;
 }
 
@@ -96,9 +94,9 @@ export interface ToneProfile {
  * Used as the starting point for tone analysis.
  */
 export const DEFAULT_TONE_PROFILE: ToneProfile = {
-  formality: 'mixed',
-  verbosity: 'mixed',
-  sentiment: 'neutral',
+  formality: 0.5,
+  verbosity: 0.5,
+  sentiment: 0.469,
   emotions: DEFAULT_EMOTION_SCORES,
   dominantEmotions: [],
 };

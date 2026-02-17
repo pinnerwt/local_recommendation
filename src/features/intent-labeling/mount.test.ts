@@ -131,7 +131,7 @@ describe('intent-labeling mount/unmount', () => {
     await flushAsyncWork();
 
     const badge = document.querySelector('a[href="https://example.com/main-1"] + [data-intent-badge="true"]') as HTMLElement | null;
-    expect(badge?.title).toBe('High relevance - Matches active project tasks');
+    expect(badge?.title).toBe('High relevance (64%)');
   });
 
   it('unmount() removes all injected badges', async () => {
