@@ -1,9 +1,9 @@
 import type { FeatureModule } from '../../infra/ui/feature-registry.ts';
 import { sendMessage } from '../../infra/messaging/rpc.ts';
 import { createLogger } from '../../infra/logging/logger.ts';
-import { extractJsonFromLlm } from '../../infra/llm/extract-json.ts';
 import { detectCommentInputs } from './reply-detector.ts';
-import { ToneProfiler, type ToneProfile } from './tone-profiler.ts';
+import { ToneProfiler } from './tone-profiler.ts';
+import { buildToneProfile } from '../../infra/tone/emotion-mapper.ts';
 import { ReplyGenerator } from './reply-generator.ts';
 
 const SOCIAL_PLATFORMS = ['github.com', 'linkedin.com'];
@@ -52,30 +52,10 @@ const autoInteractionsModule: FeatureModule = {
     }
 
     toneProfiler = new ToneProfiler({
-      llmAnalyzeTone: async (texts) => {
-        const response = await sendMessage('requestCompletion', {
-          messages: [
-            {
-              role: 'system',
-              content:
-                'Analyze the writing tone of these texts. Return JSON: {formality: "formal"|"casual"|"mixed", verbosity: "concise"|"detailed"|"mixed", sentiment: "positive"|"neutral"|"critical", commonPhrases: []}',
-            },
-            { role: 'user', content: JSON.stringify(texts) },
-          ],
-          featureId: 'auto-interactions',
-        });
-         try {
-           return JSON.parse(extractJsonFromLlm(response)) as ToneProfile;
-         } catch (e) {
-           log.error('tone analysis failed', e);
-           return {
-             formality: 'mixed',
-             verbosity: 'mixed',
-             sentiment: 'neutral',
-             commonPhrases: [],
-           };
-         }
+      classifyTone: async (text) => {
+        return sendMessage('classifyTone', { text });
       },
+      buildProfile: buildToneProfile,
       loadProfile: async () => undefined,
       saveProfile: async () => {},
     });
@@ -87,9 +67,7 @@ const autoInteractionsModule: FeatureModule = {
             messages: [
               {
                 role: 'system',
-                content: `Generate a reply matching this tone profile: ${JSON.stringify(
-                  params.toneProfile,
-                )}. Platform: ${params.platform}. ${
+                content: `Generate a reply matching this tone: formality=${params.toneProfile.formality}, sentiment=${params.toneProfile.sentiment}, verbosity=${params.toneProfile.verbosity}${params.toneProfile.dominantEmotions.length > 0 ? `, emotions=${params.toneProfile.dominantEmotions.map(e => e.label).join(',')}` : ''}. Platform: ${params.platform}. ${
                   params.maxLength ? `Max ${params.maxLength} chars.` : ''
                 }`,
               },

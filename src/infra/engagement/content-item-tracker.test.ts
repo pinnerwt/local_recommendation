@@ -113,6 +113,7 @@ function mockQuerySelectorAll(): void {
 describe('ContentItemTracker', () => {
   let deps: ContentItemTrackerDeps;
   let extractTopics: Mock<(text: string) => Promise<string[]>>;
+  let extractEmotions: Mock<(text: string) => Promise<Record<string, number>>>;
   let onPositiveEngagement: Mock<(item: ContentItem) => void>;
   let onNegativeEngagement: Mock<(item: ContentItem) => void>;
   let getContentItemSelector: Mock<() => string | null>;
@@ -132,12 +133,18 @@ describe('ContentItemTracker', () => {
       if (text.includes('cooking')) return ['cooking', 'food'];
       return ['general'];
     });
+    extractEmotions = mock(async (text: string): Promise<Record<string, number>> => {
+      if (text.includes('typescript')) return { curiosity: 0.8, admiration: 0.5 };
+      if (text.includes('cooking')) return { joy: 0.7, desire: 0.4 };
+      return { neutral: 1.0 };
+    });
     onPositiveEngagement = mock(() => {});
     onNegativeEngagement = mock(() => {});
     getContentItemSelector = mock(() => '.feed-item');
 
     deps = {
       extractTopics,
+      extractEmotions,
       onPositiveEngagement,
       onNegativeEngagement,
       getContentItemSelector,
@@ -416,6 +423,63 @@ describe('ContentItemTracker', () => {
     await flushPromises();
 
     expect(extractTopics).toHaveBeenCalledTimes(1);
+  });
+
+  it('extracts emotions alongside topics on positive engagement', async () => {
+    const el = createMockElement('Learn typescript today', { dataId: 'emo1' });
+    querySelectorResult = [el];
+
+    tracker = createContentItemTracker(deps);
+    tracker.observe();
+
+    nowMs = 10_000;
+    simulateIntersection([{ target: el, isIntersecting: true }]);
+
+    nowMs = 13_500;
+    simulateIntersection([{ target: el, isIntersecting: false }]);
+
+    await flushPromises();
+
+    expect(extractEmotions).toHaveBeenCalledTimes(1);
+    const item = onPositiveEngagement.mock.calls[0]![0];
+    expect(item.emotions).toEqual({ curiosity: 0.8, admiration: 0.5 });
+  });
+
+  it('ContentItem has emotions field populated after engagement', async () => {
+    const el = createMockElement('Quick cooking tip', { dataId: 'emo2' });
+    querySelectorResult = [el];
+
+    tracker = createContentItemTracker(deps);
+    tracker.observe();
+
+    el._simulateClick();
+    await flushPromises();
+
+    const item = onPositiveEngagement.mock.calls[0]![0];
+    expect(item.emotions).toEqual({ joy: 0.7, desire: 0.4 });
+  });
+
+  it('gracefully handles extractEmotions failure with empty emotions', async () => {
+    extractEmotions.mockImplementation(async () => {
+      throw new Error('Emotion extraction failed');
+    });
+
+    const el = createMockElement('Failing emotion extraction', { dataId: 'emo3' });
+    querySelectorResult = [el];
+
+    tracker = createContentItemTracker(deps);
+    tracker.observe();
+
+    nowMs = 10_000;
+    simulateIntersection([{ target: el, isIntersecting: true }]);
+
+    nowMs = 13_500;
+    simulateIntersection([{ target: el, isIntersecting: false }]);
+
+    await flushPromises();
+
+    const item = onPositiveEngagement.mock.calls[0]![0];
+    expect(item.emotions).toEqual({});
   });
 });
 

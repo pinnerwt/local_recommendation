@@ -1,5 +1,5 @@
 import { createLogger } from '../../infra/logging/logger.ts';
-import type { ToneProfile } from './tone-profiler.ts';
+import type { ToneProfile } from '../../infra/tone/types.ts';
 
 export interface ReplyGeneratorDeps {
   llmGenerateReply: (params: {

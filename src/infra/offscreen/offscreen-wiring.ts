@@ -9,7 +9,8 @@ import { getLlmConfig } from '../storage/state-store.ts';
 
 type OffscreenMessage =
   | { type: 'offscreen:requestCompletion'; data: CompletionRequest }
-  | { type: 'offscreen:getRecommendations'; data: BrowsingContext };
+  | { type: 'offscreen:getRecommendations'; data: BrowsingContext }
+  | { type: 'offscreen:classifyTone'; data: { text: string } };
 
 interface CompletionClient {
   requestCompletion(request: CompletionRequest): Promise<string>;
@@ -19,6 +20,7 @@ export interface OffscreenWiringDeps {
   getLlmConfig: () => Promise<LlmConfig>;
   createCompletionClient: (config: LlmConfig) => CompletionClient;
   runRecommendations: (context: BrowsingContext) => Promise<RecommendedPage[]>;
+  classifyTone: (text: string) => Promise<Record<string, number>>;
   onRuntimeMessage: (handler: (message: unknown) => Promise<unknown>) => void;
 }
 
@@ -27,6 +29,7 @@ export function createOffscreenWiringDeps(): OffscreenWiringDeps {
     getLlmConfig,
     createCompletionClient: (config) => new OpenAiCompatibleClient(config),
     runRecommendations: async () => [],
+    classifyTone: async () => ({}),
     onRuntimeMessage: () => {},
   };
 }
@@ -47,6 +50,11 @@ export async function initializeOffscreenWiring(
 
     if (payload.type === 'offscreen:getRecommendations') {
       const result = await deps.runRecommendations(payload.data);
+      return { result };
+    }
+
+    if (payload.type === 'offscreen:classifyTone') {
+      const result = await deps.classifyTone(payload.data.text);
       return { result };
     }
 

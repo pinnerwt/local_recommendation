@@ -188,6 +188,8 @@ export interface ProtocolMap {
   bufferEngagementEvent(data: { type: 'positive' | 'negative'; topics: string[]; url: string }): void;
   embedTexts(data: { texts: string[] }): number[][];
   fetchPageViaTab(data: { url: string }): { content: string } | null;
+
+  classifyTone(data: { text: string }): Record<string, number>;
 }
 
 // ── Messaging Instance ───────────────────────────────────────────────

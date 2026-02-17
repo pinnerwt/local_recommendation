@@ -31,6 +31,7 @@ describe('offscreen wiring', () => {
           source: 'in-network' as const,
         },
       ]),
+      classifyTone: mock(async (_text: string) => ({ neutral: 1.0 })),
       onRuntimeMessage: (handler) => {
         messageListener = handler;
       },
@@ -64,6 +65,20 @@ describe('offscreen wiring', () => {
     });
 
     expect(result).toEqual({ result: 'offscreen completion' });
+  });
+
+  it('classifies tone via offscreen worker', async () => {
+    deps.classifyTone = mock(async (text: string) => ({ joy: 0.9, anger: 0.05 }));
+    await initializeOffscreenWiring(deps);
+    expect(messageListener).toBeDefined();
+
+    const result = await messageListener!({
+      type: 'offscreen:classifyTone',
+      data: { text: 'This is wonderful!' },
+    });
+
+    expect(deps.classifyTone).toHaveBeenCalledWith('This is wonderful!');
+    expect(result).toEqual({ result: { joy: 0.9, anger: 0.05 } });
   });
 
   it('executes recommendation pipeline requests', async () => {

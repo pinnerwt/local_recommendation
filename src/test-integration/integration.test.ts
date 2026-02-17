@@ -258,6 +258,7 @@ describe('integration flows', () => {
     let scorerCheckpoint: { batchIndex: number; scored: ScoredCandidate[]; version?: number } | undefined;
     const scorer = new RecommendationScorer({
       scoreTopics: scoreTopicsFn,
+      computeToneScore: mock(async () => 0),
       checkpoint: mock(async (batchIndex: number, scored: ScoredCandidate[], version: number) => {
         scorerCheckpoint = { batchIndex, scored, version };
       }),

@@ -93,6 +93,13 @@ export async function openDatabase(): Promise<IDBPDatabase<MemoryDBSchema>> {
         });
         vectorEntries.createIndex('by-lastSeen', 'metadata.lastSeen');
       }
+
+      if (!db.objectStoreNames.contains('emotionPreferences')) {
+        const emotionPreferences = db.createObjectStore('emotionPreferences', {
+          keyPath: 'id',
+        });
+        emotionPreferences.createIndex('by-timestamp', 'timestamp');
+      }
     },
   });
   } catch (err) {

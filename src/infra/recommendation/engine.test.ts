@@ -72,6 +72,66 @@ describe('CandidateGenerator', () => {
     expect(inNetwork!.source).toBe('in-network');
   });
 
+  it('passes emotions from history entry to in-network candidate', async () => {
+    const emotions = { joy: 0.8, anger: 0.1 };
+    deps.getRecentHistory = mock(async () => [
+      {
+        url: 'https://a.dev/with-emotions',
+        title: 'Emotional Post',
+        domain: 'a.dev',
+        topics: ['ts'],
+        dwellMs: 31_000,
+        scrollDepth: 60,
+        visitCount: 1,
+        lastVisit: Date.now(),
+        emotions,
+      },
+    ]);
+    deps.getTrendingContent = mock(async () =>
+      Array.from({ length: 120 }, (_, i) => ({
+        url: `https://trend.dev/${i}`,
+        title: `Trend ${i}`,
+        domain: 'trend.dev',
+        topics: ['news'],
+      })),
+    );
+    generator = new CandidateGenerator(deps);
+
+    const result = await generator.generate();
+    const candidate = result.find((c) => c.url === 'https://a.dev/with-emotions');
+    expect(candidate).toBeDefined();
+    expect(candidate!.emotions).toEqual(emotions);
+  });
+
+  it('omits emotions field when history entry has no emotions', async () => {
+    deps.getRecentHistory = mock(async () => [
+      {
+        url: 'https://a.dev/no-emotions',
+        title: 'No Emotions',
+        domain: 'a.dev',
+        topics: ['ts'],
+        dwellMs: 31_000,
+        scrollDepth: 60,
+        visitCount: 1,
+        lastVisit: Date.now(),
+      },
+    ]);
+    deps.getTrendingContent = mock(async () =>
+      Array.from({ length: 120 }, (_, i) => ({
+        url: `https://trend.dev/${i}`,
+        title: `Trend ${i}`,
+        domain: 'trend.dev',
+        topics: ['news'],
+      })),
+    );
+    generator = new CandidateGenerator(deps);
+
+    const result = await generator.generate();
+    const candidate = result.find((c) => c.url === 'https://a.dev/no-emotions');
+    expect(candidate).toBeDefined();
+    expect(candidate!.emotions).toBeUndefined();
+  });
+
   it('filters out low-engagement history entries', async () => {
     deps.getRecentHistory = mock(async () => [
       {
@@ -224,6 +284,7 @@ describe('RecommendationScorer', () => {
   beforeEach(() => {
     deps = {
       scoreTopics: mockScoreTopics(0.8),
+      computeToneScore: mock(async (_candidate: Candidate) => 0.5),
       checkpoint: mock(async () => {}),
       getCheckpoint: mock(async () => undefined),
     };
@@ -269,8 +330,25 @@ describe('RecommendationScorer', () => {
     expect(scored[1]!.engagementPrediction).toBeCloseTo(0.5, 5);
   });
 
-  it('scores candidates in batches and applies formula without LLM scoring', async () => {
+  it('includes toneScore in ScoredCandidate', async () => {
+    deps.computeToneScore = mock(async () => 0.75);
+    scorer = new RecommendationScorer(deps);
+
+    const candidates: Candidate[] = [{
+      url: 'https://a.com/1',
+      title: '1',
+      domain: 'a.com',
+      topics: ['typescript'],
+      source: 'in-network',
+    }];
+
+    const result = await scorer.score(candidates, { batchSize: 15 });
+    expect(result[0]!.toneScore).toBeCloseTo(0.75, 5);
+  });
+
+  it('scores candidates with 4-factor formula (0.40 relevance + 0.20 recency + 0.20 engagement + 0.20 tone)', async () => {
     const now = Date.now();
+    deps.computeToneScore = mock(async () => 0.5);
     const checkpoint = mock(async () => {});
     deps.checkpoint = checkpoint;
     scorer = new RecommendationScorer(deps);
@@ -290,7 +368,7 @@ describe('RecommendationScorer', () => {
     expect(result).toHaveLength(25);
     expect(result[0]!.llmScore).toBe(0);
     expect(result[0]!.totalScore).toBeCloseTo(
-      0.5 * result[0]!.relevanceScore + 0.25 * result[0]!.recencyScore + 0.25 * result[0]!.engagementPrediction,
+      0.40 * result[0]!.relevanceScore + 0.20 * result[0]!.recencyScore + 0.20 * result[0]!.engagementPrediction + 0.20 * result[0]!.toneScore,
       5,
     );
   });
@@ -323,6 +401,7 @@ describe('RecommendationScorer', () => {
         relevanceScore: 1,
         recencyScore: 1,
         engagementPrediction: 1,
+        toneScore: 0.5,
         llmScore: 0,
         totalScore: 1.0,
       },
@@ -331,7 +410,7 @@ describe('RecommendationScorer', () => {
     deps.getCheckpoint = mock(async () => ({
       batchIndex: 1,
       scored: resumeScored,
-      version: 2,
+      version: 3,
     }));
     const checkpoint = mock(async () => {});
     deps.checkpoint = checkpoint;
@@ -361,6 +440,7 @@ describe('RecommendationScorer', () => {
         relevanceScore: 1,
         recencyScore: 1,
         engagementPrediction: 1,
+        toneScore: 0.5,
         llmScore: 0,
         totalScore: 1.0,
       },
@@ -369,7 +449,7 @@ describe('RecommendationScorer', () => {
     deps.getCheckpoint = mock(async () => ({
       batchIndex: 1,
       scored: staleScored,
-      version: 1,
+      version: 2,
     }));
     const checkpoint = mock(async () => {});
     deps.checkpoint = checkpoint;
@@ -389,8 +469,9 @@ describe('RecommendationScorer', () => {
     expect(result.every((c) => c.url !== 'https://a.com/stale')).toBe(true);
   });
 
-  it('calculates weighted total score correctly', async () => {
+  it('calculates weighted total score correctly with all factors', async () => {
     deps.scoreTopics = mockScoreTopics(1.0);
+    deps.computeToneScore = mock(async () => 0.8);
     scorer = new RecommendationScorer(deps);
 
     const now = Date.now();
@@ -408,9 +489,14 @@ describe('RecommendationScorer', () => {
 
     const result = await scorer.score(candidates, { now, batchSize: 15 });
     expect(result[0]!.totalScore).toBeCloseTo(
-      0.5 * 1 + 0.25 * 1 + 0.25 * 0.5,
+      0.40 * 1 + 0.20 * 1 + 0.20 * 0.5 + 0.20 * 0.8,
       5,
     );
+  });
+
+  it('uses SCORER_VERSION 3', () => {
+    const { SCORER_VERSION } = require('./scorer.ts');
+    expect(SCORER_VERSION).toBe(3);
   });
 });
 
@@ -441,6 +527,7 @@ describe('RecommendationFilter', () => {
       relevanceScore: totalScore,
       recencyScore: totalScore,
       engagementPrediction: totalScore,
+      toneScore: 0,
       llmScore: 0,
       totalScore,
     };
@@ -547,6 +634,7 @@ describe('RecommendationPipeline', () => {
       relevanceScore: 1,
       recencyScore: 1,
       engagementPrediction: 1,
+      toneScore: 0,
       llmScore: 0,
       totalScore: 1,
     }];
@@ -572,6 +660,7 @@ describe('RecommendationPipeline', () => {
       relevanceScore: 1,
       recencyScore: 1,
       engagementPrediction: 1,
+      toneScore: 0,
       llmScore: 0,
       totalScore: 1,
     }];
@@ -602,6 +691,7 @@ describe('RecommendationPipeline', () => {
       relevanceScore: 1,
       recencyScore: 1,
       engagementPrediction: 1,
+      toneScore: 0,
       llmScore: 0,
       totalScore: 1,
     }];
@@ -625,6 +715,7 @@ describe('RecommendationPipeline', () => {
       relevanceScore: 1,
       recencyScore: 1,
       engagementPrediction: 1,
+      toneScore: 0,
       llmScore: 0,
       totalScore: 1,
     }];

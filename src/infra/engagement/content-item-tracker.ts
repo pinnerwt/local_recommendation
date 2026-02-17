@@ -3,11 +3,13 @@ export interface ContentItem {
   element: HTMLElement;
   text: string;
   topics: string[];
+  emotions: Record<string, number>;
   url?: string;
 }
 
 export interface ContentItemTrackerDeps {
   extractTopics: (text: string) => Promise<string[]>;
+  extractEmotions: (text: string) => Promise<Record<string, number>>;
   onPositiveEngagement: (item: ContentItem) => void;
   onNegativeEngagement: (item: ContentItem) => void;
   getContentItemSelector: () => string | null;
@@ -26,6 +28,7 @@ export function createContentItemTracker(deps: ContentItemTrackerDeps): ContentI
   const items = new Map<Element, ContentItem>();
   const enterTimes = new Map<string, number>();
   const extractingIds = new Set<string>();
+  const extractingEmotionIds = new Set<string>();
   const clickHandlers = new Map<Element, (ev: Event) => void>();
   let observer: IntersectionObserver | null = null;
 
@@ -44,6 +47,20 @@ export function createContentItemTracker(deps: ContentItemTrackerDeps): ContentI
     extractingIds.delete(item.id);
   }
 
+  async function ensureEmotions(item: ContentItem): Promise<void> {
+    if (Object.keys(item.emotions).length > 0) return;
+    if (extractingEmotionIds.has(item.id)) return;
+
+    extractingEmotionIds.add(item.id);
+    try {
+      const emotions = await deps.extractEmotions(item.text);
+      item.emotions = emotions;
+    } catch {
+      // Graceful degradation: keep empty emotions on failure
+    }
+    extractingEmotionIds.delete(item.id);
+  }
+
   async function handleLeaveViewport(item: ContentItem): Promise<void> {
     const enterTime = enterTimes.get(item.id);
     if (enterTime === undefined) return;
@@ -51,7 +68,7 @@ export function createContentItemTracker(deps: ContentItemTrackerDeps): ContentI
     const dwellMs = Date.now() - enterTime;
     enterTimes.delete(item.id);
 
-    await ensureTopics(item);
+    await Promise.all([ensureTopics(item), ensureEmotions(item)]);
 
     if (dwellMs > POSITIVE_THRESHOLD_MS) {
       deps.onPositiveEngagement(item);
@@ -61,7 +78,7 @@ export function createContentItemTracker(deps: ContentItemTrackerDeps): ContentI
   }
 
   async function handleClick(item: ContentItem): Promise<void> {
-    await ensureTopics(item);
+    await Promise.all([ensureTopics(item), ensureEmotions(item)]);
     deps.onPositiveEngagement(item);
   }
 
@@ -96,6 +113,7 @@ export function createContentItemTracker(deps: ContentItemTrackerDeps): ContentI
         element,
         text,
         topics: [],
+        emotions: {},
         url: resolveUrl(element),
       };
 
@@ -123,6 +141,7 @@ export function createContentItemTracker(deps: ContentItemTrackerDeps): ContentI
     items.clear();
     enterTimes.clear();
     extractingIds.clear();
+    extractingEmotionIds.clear();
   }
 
   return { observe, disconnect };

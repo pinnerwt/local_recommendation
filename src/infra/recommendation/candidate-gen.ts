@@ -8,6 +8,7 @@ export interface HistoryEntry {
   scrollDepth: number;
   visitCount: number;
   lastVisit: number;
+  emotions?: Record<string, number>;
 }
 
 export interface TrendingItem {
@@ -25,6 +26,7 @@ export interface Candidate {
   source: 'in-network' | 'out-of-network' | 'trending';
   engagementScore?: number;
   lastVisit?: number;
+  emotions?: Record<string, number>;
 }
 
 export interface CandidateGenDeps {
@@ -82,6 +84,7 @@ export class CandidateGenerator {
         source: 'in-network',
         engagementScore: entry.dwellMs,
         lastVisit: entry.lastVisit,
+        ...(entry.emotions ? { emotions: entry.emotions } : {}),
       };
       pool.push(candidate);
       seenUrls.add(candidate.url);

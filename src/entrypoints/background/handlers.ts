@@ -92,6 +92,7 @@ import { ExtractionPlanGenerator } from '../../infra/extraction/plan-generator.t
 import { createLocalEmbedder } from '../../infra/embedding/local-embedder.ts';
 import { createVectorStore } from '../../infra/vector-store/vector-store.ts';
 import { createPreferenceBatchProcessor, type EngagementEvent } from '../../infra/recommendation/preference-batch-processor.ts';
+import { TonePreferenceTracker } from '../../infra/tone/tone-preference-tracker.ts';
 
 type Period = 'today' | 'week' | 'month' | 'all';
 
@@ -225,9 +226,27 @@ async function refreshLicenseFromBackend(
   }
 }
 
+function computeCosineSimilarity(a: Record<string, number>, b: Record<string, number>): number {
+  const allKeys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  let dotProduct = 0;
+  let normA = 0;
+  let normB = 0;
+  for (const key of allKeys) {
+    const va = a[key] ?? 0;
+    const vb = b[key] ?? 0;
+    dotProduct += va * vb;
+    normA += va * va;
+    normB += vb * vb;
+  }
+  const denom = Math.sqrt(normA) * Math.sqrt(normB);
+  if (denom === 0) return 0;
+  return dotProduct / denom;
+}
+
 async function runRecommendations(
   context: BrowsingContext,
   scoreTopicsFn: (topics: string[]) => Promise<number>,
+  tonePreferenceTracker: TonePreferenceTracker,
 ): Promise<RecommendedPage[]> {
   const candidateGen = new CandidateGenerator({
     getRecentHistory: () => queryRecentHistory(7),
@@ -235,8 +254,16 @@ async function runRecommendations(
     getTrendingContent,
   });
 
+  const userEmotionPrefs = tonePreferenceTracker.getEmotionScores(Date.now());
+
   const scorer = new RecommendationScorer({
     scoreTopics: scoreTopicsFn,
+    computeToneScore: async (candidate) => {
+      if (!candidate.emotions || Object.keys(candidate.emotions).length === 0) return 0;
+      if (Object.keys(userEmotionPrefs).length === 0) return 0;
+      const raw = computeCosineSimilarity(candidate.emotions, userEmotionPrefs);
+      return (raw + 1) / 2;
+    },
     checkpoint: async (batchIndex, scored, version) => {
       await setScorerCheckpoint({ batchIndex, scored, version });
     },
@@ -286,6 +313,7 @@ export interface BackgroundHandlerDeps {
   bufferEngagementEvent: (event: { type: 'positive' | 'negative'; topics: string[]; url: string; timestamp: number }) => Promise<void>;
   embedTexts: (texts: string[]) => Promise<number[][]>;
   fetchPageViaTab: (url: string) => Promise<{ content: string } | null>;
+  classifyTone: (text: string) => Promise<Record<string, number>>;
 }
 
 const ENGAGEMENT_BUFFER_KEY = 'engagement_event_buffer';
@@ -298,6 +326,8 @@ export interface BackgroundHandlerDepsResult {
 }
 
 export function createBackgroundHandlerDeps(): BackgroundHandlerDepsResult {
+  const tonePreferenceTracker = new TonePreferenceTracker();
+
   const embedder = createLocalEmbedder({
     loadModel: async () => {
       const { pipeline } = await import('@xenova/transformers');
@@ -386,7 +416,7 @@ export function createBackgroundHandlerDeps(): BackgroundHandlerDepsResult {
         total += await vectorStore.score(embedding);
       }
       return total;
-    }),
+    }, tonePreferenceTracker),
     getExtractionPlanByDomain: getCachedExtractionPlan,
     generateExtractionPlan: async (domain, html) => {
       const config = await getLlmConfig();
@@ -425,6 +455,13 @@ export function createBackgroundHandlerDeps(): BackgroundHandlerDepsResult {
     },
     bufferEngagementEvent: (event) => batchProcessor.buffer(event),
     embedTexts: (texts) => embedder.embed(texts),
+    classifyTone: async (text) => {
+      const response = await chrome.runtime.sendMessage({
+        type: 'offscreen:classifyTone',
+        data: { text },
+      });
+      return (response as { result: Record<string, number> }).result;
+    },
     fetchPageViaTab: async (url) => {
       const trimmed = url?.trim();
       if (!trimmed || (!trimmed.startsWith('http://') && !trimmed.startsWith('https://'))) {
@@ -925,6 +962,10 @@ export function registerMessageHandlers(
 
   register('fetchPageViaTab', async ({ data }) => {
     return deps.fetchPageViaTab(data.url);
+  });
+
+  register('classifyTone', async ({ data }) => {
+    return deps.classifyTone(data.text);
   });
 }
 

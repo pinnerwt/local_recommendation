@@ -201,6 +201,7 @@ const INDEX_MAP: Record<StoreName, string> = {
   trendingContent: 'by-addedAt',
   topicPreferences: 'by-updatedAt',
   vectorEntries: 'by-lastSeen',
+  emotionPreferences: 'by-timestamp',
 };
 
 const KEY_EXTRACTORS: Record<StoreName, (r: unknown) => IDBValidKey> = {
@@ -213,6 +214,7 @@ const KEY_EXTRACTORS: Record<StoreName, (r: unknown) => IDBValidKey> = {
   trendingContent: (r) => (r as { url: string }).url,
   topicPreferences: (r) => (r as { topic: string }).topic,
   vectorEntries: (r) => (r as { id: string }).id,
+  emotionPreferences: (r) => (r as { id: string }).id,
 };
 
 async function deleteOldestFromStore(storeName: StoreName, limit: number): Promise<void> {

@@ -3,9 +3,9 @@ import { describe, it, expect, beforeEach, mock } from 'bun:test';
 import { parseHTML } from 'linkedom';
 import {
   ToneProfiler,
-  type ToneProfile,
   type ToneProfilerDeps,
 } from './tone-profiler.ts';
+import type { ToneProfile, EmotionScores } from '../../infra/tone/types.ts';
 import {
   detectPlatform,
   detectCommentInputs,
@@ -46,83 +46,89 @@ async function flushMicrotasks(turns = 4): Promise<void> {
 }
 
 describe('ToneProfiler', () => {
-  let llmAnalyzeTone: ReturnType<typeof mock>;
+  let classifyTone: ReturnType<typeof mock>;
+  let buildProfile: ReturnType<typeof mock>;
   let loadProfile: ReturnType<typeof mock>;
   let saveProfile: ReturnType<typeof mock>;
   let deps: ToneProfilerDeps;
   let profiler: ToneProfiler;
 
-  const incomingProfile: ToneProfile = {
+  const joyEmotions: EmotionScores = { joy: 0.8, optimism: 0.6, neutral: 0.1 };
+  const builtProfile: ToneProfile = {
     formality: 'casual',
     verbosity: 'concise',
     sentiment: 'positive',
-    commonPhrases: ['nice work', 'great point'],
+    emotions: joyEmotions,
+    dominantEmotions: [
+      { label: 'joy', score: 0.8 },
+      { label: 'optimism', score: 0.6 },
+    ],
   };
 
   beforeEach(() => {
-    llmAnalyzeTone = mock(async () => incomingProfile);
+    classifyTone = mock(async (_text: string) => joyEmotions);
+    buildProfile = mock((_emotions: EmotionScores, _text: string) => builtProfile);
     loadProfile = mock(async () => undefined as ToneProfile | undefined);
     saveProfile = mock(async (_profile: ToneProfile) => {});
 
-    deps = {
-      llmAnalyzeTone,
-      loadProfile,
-      saveProfile,
-    };
-
+    deps = { classifyTone, buildProfile, loadProfile, saveProfile };
     profiler = new ToneProfiler(deps);
   });
 
-  it('creates new profile when none exists', async () => {
-    const texts = ['Thanks for sharing this update'];
+  it('creates new profile from classified texts when none exists', async () => {
+    const result = await profiler.refresh(['Thanks for sharing']);
 
-    const result = await profiler.refresh(texts);
-
-    expect(result).toEqual(incomingProfile);
-    expect(saveProfile).toHaveBeenCalledWith(incomingProfile);
+    expect(classifyTone).toHaveBeenCalledWith('Thanks for sharing');
+    expect(buildProfile).toHaveBeenCalledTimes(1);
+    expect(result).toEqual(builtProfile);
+    expect(saveProfile).toHaveBeenCalledWith(builtProfile);
   });
 
-  it('merges new analysis with existing profile (new overrides)', async () => {
-    const existing: ToneProfile = {
+  it('classifies each text individually and averages emotions', async () => {
+    const emotions1: EmotionScores = { joy: 0.9, anger: 0.1 };
+    const emotions2: EmotionScores = { joy: 0.3, anger: 0.7 };
+    classifyTone.mockImplementation(async (text: string) =>
+      text === 'text1' ? emotions1 : emotions2,
+    );
+    buildProfile.mockImplementation((emotions: EmotionScores) => ({
+      formality: 'mixed' as const,
+      verbosity: 'mixed' as const,
+      sentiment: 'neutral' as const,
+      emotions,
+      dominantEmotions: [],
+    }));
+
+    const result = await profiler.refresh(['text1', 'text2']);
+
+    expect(classifyTone).toHaveBeenCalledTimes(2);
+    expect(result.emotions.joy).toBeCloseTo(0.6, 5);
+    expect(result.emotions.anger).toBeCloseTo(0.4, 5);
+  });
+
+  it('merges incoming profile with existing by averaging emotions', async () => {
+    const existingProfile: ToneProfile = {
       formality: 'formal',
       verbosity: 'detailed',
       sentiment: 'neutral',
-      commonPhrases: ['best regards', 'appreciate it'],
+      emotions: { joy: 0.2, anger: 0.8 },
+      dominantEmotions: [{ label: 'anger', score: 0.8 }],
     };
-
-    loadProfile = mock(async () => existing);
-    deps = {
-      llmAnalyzeTone,
-      loadProfile,
-      saveProfile,
-    };
+    loadProfile = mock(async () => existingProfile);
+    deps = { classifyTone, buildProfile, loadProfile, saveProfile };
     profiler = new ToneProfiler(deps);
 
-    const result = await profiler.refresh(['Quick thought: this looks solid']);
+    buildProfile.mockImplementation((emotions: EmotionScores) => ({
+      formality: 'casual' as const,
+      verbosity: 'concise' as const,
+      sentiment: 'positive' as const,
+      emotions,
+      dominantEmotions: [],
+    }));
 
-    expect(result.formality).toBe('casual');
-    expect(result.verbosity).toBe('concise');
-    expect(result.sentiment).toBe('positive');
-    expect(result.commonPhrases).toEqual([
-      'best regards',
-      'appreciate it',
-      'nice work',
-      'great point',
-    ]);
-  });
+    const result = await profiler.refresh(['Great work!']);
 
-  it('passes collected texts to LLM', async () => {
-    const texts = ['I agree with this', 'Could we simplify section 2?'];
-
-    await profiler.refresh(texts);
-
-    expect(llmAnalyzeTone).toHaveBeenCalledWith(texts);
-  });
-
-  it('saves profile after analysis', async () => {
-    await profiler.refresh(['Good catch']);
-
-    expect(saveProfile).toHaveBeenCalledTimes(1);
+    expect(result.emotions.joy).toBeCloseTo((0.2 + 0.8) / 2, 5);
+    expect(result.emotions.anger).toBeCloseTo((0.8 + 0) / 2, 5);
   });
 
   it('returns existing profile if no new texts', async () => {
@@ -130,22 +136,34 @@ describe('ToneProfiler', () => {
       formality: 'mixed',
       verbosity: 'mixed',
       sentiment: 'critical',
-      commonPhrases: ['not convinced yet'],
+      emotions: { anger: 0.7 },
+      dominantEmotions: [{ label: 'anger', score: 0.7 }],
     };
-
     loadProfile = mock(async () => existing);
-    deps = {
-      llmAnalyzeTone,
-      loadProfile,
-      saveProfile,
-    };
+    deps = { classifyTone, buildProfile, loadProfile, saveProfile };
     profiler = new ToneProfiler(deps);
 
     const result = await profiler.refresh([]);
 
     expect(result).toEqual(existing);
-    expect(llmAnalyzeTone).not.toHaveBeenCalled();
+    expect(classifyTone).not.toHaveBeenCalled();
     expect(saveProfile).not.toHaveBeenCalled();
+  });
+
+  it('returns default profile if no texts and no existing profile', async () => {
+    const result = await profiler.refresh([]);
+
+    expect(result.formality).toBe('mixed');
+    expect(result.verbosity).toBe('mixed');
+    expect(result.sentiment).toBe('neutral');
+    expect(result.emotions).toBeDefined();
+    expect(result.dominantEmotions).toEqual([]);
+  });
+
+  it('saves profile after analysis', async () => {
+    await profiler.refresh(['Good catch']);
+
+    expect(saveProfile).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -191,7 +209,11 @@ describe('ReplyGenerator', () => {
     formality: 'casual',
     verbosity: 'concise',
     sentiment: 'positive',
-    commonPhrases: ['love this idea'],
+    emotions: { joy: 0.8, optimism: 0.6 },
+    dominantEmotions: [
+      { label: 'joy', score: 0.8 },
+      { label: 'optimism', score: 0.6 },
+    ],
   };
 
   beforeEach(() => {
@@ -384,7 +406,8 @@ describe('auto-interactions module wiring', () => {
       formality: 'mixed' as const,
       verbosity: 'mixed' as const,
       sentiment: 'neutral' as const,
-      commonPhrases: [],
+      emotions: {},
+      dominantEmotions: [],
     }));
     const generateSpy = mock(async () => 'Drafted from click');
 

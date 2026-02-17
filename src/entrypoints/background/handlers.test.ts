@@ -105,6 +105,7 @@ describe('background message handlers', () => {
       bufferEngagementEvent: mock(async () => {}),
       embedTexts: mock(async (texts: string[]) => texts.map(() => [0.1, 0.2, 0.3])),
       fetchPageViaTab: mock(async (url: string) => ({ content: 'page content for ' + url })),
+      classifyTone: mock(async (_text: string) => ({ neutral: 1.0 })),
     };
 
     registerMessageHandlers(deps);
@@ -532,6 +533,15 @@ describe('background message handlers', () => {
 
     const result = await handler({ data: { url: 'https://example.com' } });
     expect(result?.content.length).toBe(8000);
+  });
+
+  it('classifyTone forwards to dep and returns emotion scores', async () => {
+    const handler = handlers.classifyTone as RegisteredHandler<'classifyTone'>;
+    expect(handler).toBeDefined();
+
+    const result = await handler({ data: { text: 'I love this!' } });
+    expect(deps.classifyTone).toHaveBeenCalledWith('I love this!');
+    expect(result).toEqual({ neutral: 1.0 });
   });
 });
 

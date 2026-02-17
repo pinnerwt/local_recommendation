@@ -10,6 +10,7 @@ import type {
   TrendingContentRecord,
   TopicPreferenceRecord,
   VectorEntryRecord,
+  EmotionPreferenceRecord,
   StoreName,
 } from './stores.ts';
 import { STORE_NAMES, DB_VERSION } from './stores.ts';
@@ -47,6 +48,7 @@ export interface ExportedData {
   trendingContent: TrendingContentRecord[];
   topicPreferences: TopicPreferenceRecord[];
   vectorEntries: VectorEntryRecord[];
+  emotionPreferences: EmotionPreferenceRecord[];
   chromeStorage?: Record<string, unknown>;
 }
 
@@ -59,7 +61,7 @@ function getExtensionVersion(): string {
 }
 
 export async function exportAllDataAsJson(): Promise<string> {
-  const storeNames = ['signals', 'history', 'pageSummaries', 'temporalPatterns', 'feedback', 'embeddings', 'trendingContent', 'vectorEntries'] as const;
+  const storeNames = ['signals', 'history', 'pageSummaries', 'temporalPatterns', 'feedback', 'embeddings', 'trendingContent', 'vectorEntries', 'emotionPreferences'] as const;
   const counts: Record<string, number> = {};
   const parts: string[] = [];
 
@@ -101,6 +103,7 @@ export async function exportAllData(): Promise<ExportedData> {
   const trendingContentRecords = await getAll('trendingContent');
   const topicPreferencesRecords = await getAll('topicPreferences');
   const vectorEntriesRecords = await getAll('vectorEntries');
+  const emotionPreferencesRecords = await getAll('emotionPreferences');
 
    const chromeStorage: Record<string, unknown> = {};
    try {
@@ -127,6 +130,7 @@ export async function exportAllData(): Promise<ExportedData> {
         trendingContent: trendingContentRecords.length,
         topicPreferences: topicPreferencesRecords.length,
         vectorEntries: vectorEntriesRecords.length,
+        emotionPreferences: emotionPreferencesRecords.length,
       },
     },
     signals,
@@ -138,6 +142,7 @@ export async function exportAllData(): Promise<ExportedData> {
     trendingContent: trendingContentRecords,
     topicPreferences: topicPreferencesRecords,
     vectorEntries: vectorEntriesRecords,
+    emotionPreferences: emotionPreferencesRecords,
     chromeStorage,
   };
 }
@@ -267,6 +272,10 @@ export async function importData(
             }
           } catch { failed++; }
         }
+        break;
+      case 'emotionPreferences':
+        await bulkPut('emotionPreferences', records as EmotionPreferenceRecord[]);
+        imported += records.length;
         break;
       case 'topicPreferences': {
         const existingCount = await count('vectorEntries');

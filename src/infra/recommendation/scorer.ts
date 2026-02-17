@@ -4,12 +4,14 @@ export interface ScoredCandidate extends Candidate {
   relevanceScore: number;
   recencyScore: number;
   engagementPrediction: number;
+  toneScore: number;
   llmScore: number;
   totalScore: number;
 }
 
 export interface ScorerDeps {
   scoreTopics: (topics: string[]) => Promise<number>;
+  computeToneScore: (candidate: Candidate) => Promise<number>;
   checkpoint: (batchIndex: number, scored: ScoredCandidate[], version: number) => Promise<void>;
   getCheckpoint: () => Promise<{ batchIndex: number; scored: ScoredCandidate[]; version?: number } | undefined>;
 }
@@ -25,7 +27,7 @@ const DEFAULT_BATCH_SIZE = 15;
 const MIN_BATCH_SIZE = 10;
 const MAX_BATCH_SIZE = 20;
 const MAX_DWELL_MS = 300_000;
-export const SCORER_VERSION = 2;
+export const SCORER_VERSION = 3;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -58,16 +60,19 @@ export class RecommendationScorer {
         const relevanceScore = (rawScore + 1) / 2;
         const recencyScore = this.computeRecencyScore(candidate.lastVisit, now);
         const engagementPrediction = this.computeEngagementPrediction(candidate.engagementScore);
+        const toneScore = await this.deps.computeToneScore(candidate);
         const totalScore =
-          0.5 * relevanceScore +
-          0.25 * recencyScore +
-          0.25 * engagementPrediction;
+          0.40 * relevanceScore +
+          0.20 * recencyScore +
+          0.20 * engagementPrediction +
+          0.20 * toneScore;
 
         scored.push({
           ...candidate,
           relevanceScore,
           recencyScore,
           engagementPrediction,
+          toneScore,
           llmScore: 0,
           totalScore,
         });

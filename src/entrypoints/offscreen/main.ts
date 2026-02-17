@@ -23,6 +23,7 @@ import { RecommendationFilter } from '../../infra/recommendation/filter.ts';
 import { RecommendationPipeline } from '../../infra/recommendation/pipeline.ts';
 import { RecommendationScorer } from '../../infra/recommendation/scorer.ts';
 import { initializeOffscreenWiring } from '../../infra/offscreen/offscreen-wiring.ts';
+import { createLocalToneClassifier } from '../../infra/tone/tone-classifier.ts';
 
 const embedder = createLocalEmbedder({
   loadModel: async () => {
@@ -60,9 +61,22 @@ async function scorePageTopics(topics: string[]): Promise<number> {
   });
 }
 
+const toneClassifier = createLocalToneClassifier({
+  loadModel: async () => {
+    const { pipeline } = await import('@xenova/transformers');
+    const loader = pipeline as unknown as (
+      task: string,
+      model: string,
+      options: { quantized: boolean },
+    ) => Promise<(text: string, options?: { top_k: number | null }) => Promise<Array<{ label: string; score: number }>>>;
+    return loader('text-classification', 'SamLowe/roberta-base-go_emotions', { quantized: true });
+  },
+});
+
 void initializeOffscreenWiring({
   getLlmConfig,
   createCompletionClient: (config) => new OpenAiCompatibleClient(config),
+  classifyTone: (text) => toneClassifier.classify(text),
   runRecommendations: async (_context) => {
     const toggles = await getFeatureToggles();
     if (!toggles['discovery-feed']) {
@@ -77,6 +91,7 @@ void initializeOffscreenWiring({
 
     const scorer = new RecommendationScorer({
       scoreTopics: scorePageTopics,
+      computeToneScore: async () => 0,
       checkpoint: async (batchIndex, scored, version) => {
         await setScorerCheckpoint({ batchIndex, scored, version });
       },
