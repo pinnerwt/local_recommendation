@@ -25,7 +25,8 @@
 17. [Infrastructure Constants — UI & Animation](#17-infrastructure-constants--ui--animation)
 18. [Infrastructure Constants — Retry & Resilience](#18-infrastructure-constants--retry--resilience)
 19. [Infrastructure Constants — Content Extraction](#19-infrastructure-constants--content-extraction)
-20. [Discrepancies with TESTING_AND_DEBUGGING_GUIDE.md](#20-discrepancies-with-testing_and_debugging_guidemd)
+20. [Infrastructure Constants — Tone Classification](#20-infrastructure-constants--tone-classification)
+21. [Discrepancies with TESTING_AND_DEBUGGING_GUIDE.md](#21-discrepancies-with-testing_and_debugging_guidemd)
 
 ---
 
@@ -102,38 +103,28 @@ System: "You are a search result summarizer. Given a query and source contents,
 User:   JSON.stringify({ query: searchQuery, sources })
 ```
 
-### Prompt 4 — Auto-Interactions Tone Analysis
+### ~~Prompt 4 — Auto-Interactions Tone Analysis~~ (REMOVED)
 
-| Field | Value |
-|-------|-------|
-| **File** | `src/features/auto-interactions/index.ts:59-61` |
-| **Feature ID** | `auto-interactions` |
-| **Streaming** | No |
-| **Returns** | JSON: `ToneProfile` |
-
-```
-System: "Analyze the writing tone of these texts. Return JSON:
-         {formality: "formal"|"casual"|"mixed",
-          verbosity: "concise"|"detailed"|"mixed",
-          sentiment: "positive"|"neutral"|"critical",
-          commonPhrases: []}"
-User:   JSON.stringify(texts)
-```
+> **Replaced by local go_emotions classifier** (`SamLowe/roberta-base-go_emotions`, quantized INT8, ~125MB). Tone analysis no longer makes LLM calls. The local classifier runs in a dedicated web worker within the offscreen document via `src/infra/tone/tone-worker.ts`. See [Infrastructure Constants — Tone Classification](#infrastructure-constants--tone-classification) for details.
 
 ### Prompt 5 — Auto-Interactions Reply Generation
 
 | Field | Value |
 |-------|-------|
-| **File** | `src/features/auto-interactions/index.ts:89-94` |
+| **File** | `src/features/auto-interactions/index.ts:73-79` |
 | **Feature ID** | `auto-interactions` |
 | **Streaming** | No |
 | **Returns** | Plain text |
 
 ```
-System: "Generate a reply matching this tone profile: ${JSON.stringify(toneProfile)}.
+System: "Generate a reply matching this tone: formality=${toneProfile.formality},
+         sentiment=${toneProfile.sentiment}, verbosity=${toneProfile.verbosity},
+         emotions=${toneProfile.dominantEmotions.map(e => e.label).join(',')}.
          Platform: ${platform}. ${maxLength ? `Max ${maxLength} chars.` : ''}"
 User:   {threadContext}
 ```
+
+> **Changed from previous version:** Prompt now includes dominant emotion labels (e.g., `emotions=curiosity,joy,approval`) instead of serializing the full `ToneProfile` JSON. The `commonPhrases` field no longer exists.
 
 ### Prompt 6 — Intent Labeling Reason Generation
 
@@ -348,7 +339,7 @@ LLM history entries truncate messages to **200 chars** each, responses to **500 
 
 ### `src/features/auto-interactions/tone-profiler.ts`
 
-No hardcoded constants — relies entirely on injected `llmAnalyzeTone` dep.
+No hardcoded constants — relies on injected `classifyTone` (local classifier) and `buildProfile` (from `emotion-mapper.ts`) deps. **No LLM dependency.**
 
 ### `src/features/auto-interactions/reply-generator.ts`
 
@@ -549,7 +540,8 @@ No hardcoded constants — platform limits passed via constructor.
 | `MIN_BATCH_SIZE` | `10` | Minimum batch size |
 | `MAX_BATCH_SIZE` | `20` | Maximum batch size |
 | `MAX_DWELL_MS` | `300_000` | 5 minutes max dwell for engagement scoring |
-| `SCORER_VERSION` | `2` | Scorer algorithm version |
+| `SCORER_VERSION` | `3` | Scorer algorithm version (bumped from 2 for tone scoring) |
+| Scoring weights | `0.40r + 0.20rec + 0.20eng + 0.20tone` | Rebalanced from `0.50/0.25/0.25` to add tone signal |
 
 ### `src/infra/recommendation/candidate-gen.ts`
 
@@ -598,7 +590,7 @@ No hardcoded constants — platform limits passed via constructor.
 | Constant | Value | Purpose |
 |----------|-------|---------|
 | `DB_NAME` | `'tiayn-memory'` | IndexedDB database name |
-| `DB_VERSION` | `4` | Current database schema version |
+| `DB_VERSION` | `5` | Current database schema version (bumped from 4 for `emotionPreferences` store) |
 
 ### `src/infra/memory/fallback.ts`
 
@@ -738,7 +730,68 @@ No hardcoded constants — platform limits passed via constructor.
 
 ---
 
-## 20. Discrepancies with TESTING_AND_DEBUGGING_GUIDE.md
+## 20. Infrastructure Constants — Tone Classification
+
+> **New in tone-analysis change.** Local emotion classification replaces all LLM-based tone analysis. The go_emotions model runs in a dedicated web worker within the offscreen document.
+
+### `src/infra/tone/types.ts`
+
+| Constant | Value | Purpose |
+|----------|-------|---------|
+| `EMOTION_LABELS` | 28 labels (array) | Canonical go_emotions taxonomy: admiration, amusement, anger, annoyance, approval, caring, confusion, curiosity, desire, disappointment, disapproval, disgust, embarrassment, excitement, fear, gratitude, grief, joy, love, nervousness, optimism, pride, realization, relief, remorse, sadness, surprise, neutral |
+| `DEFAULT_EMOTION_SCORES` | All `0` except `neutral: 1` | Fallback when model unavailable |
+| `DEFAULT_TONE_PROFILE` | `formality: 'mixed', verbosity: 'mixed', sentiment: 'neutral'` + default emotions | Fallback profile |
+
+### `src/infra/tone/tone-classifier.ts`
+
+No hardcoded constants — model loading is injected via `deps.loadModel()`.
+
+### `src/infra/tone/emotion-mapper.ts`
+
+| Constant | Value | Purpose |
+|----------|-------|---------|
+| `POSITIVE_EMOTIONS` | 12 labels: admiration, amusement, approval, caring, desire, excitement, gratitude, joy, love, optimism, pride, relief | Positive emotion group for sentiment derivation |
+| `NEGATIVE_EMOTIONS` | 11 labels: anger, annoyance, disappointment, disapproval, disgust, embarrassment, fear, grief, nervousness, remorse, sadness | Negative emotion group for sentiment derivation |
+| Formality: neutral threshold | `> 0.5` | Neutral score above 0.5 → `'formal'` |
+| Formality: casual threshold | top-3 non-neutral sum `> 1.0` | Strong non-neutral emotions → `'casual'` |
+| Sentiment threshold | `> 1.5×` ratio | Positive/negative sum must exceed the other by 50% |
+| Verbosity: concise threshold | `< 15` words/sentence avg | Short sentences → `'concise'` |
+| Verbosity: detailed threshold | `> 25` words/sentence avg | Long sentences → `'detailed'` |
+| `extractDominantEmotions` default `topK` | `3` | Top 3 emotions extracted by default |
+
+### `src/infra/tone/tone-preference-tracker.ts`
+
+| Constant | Value | Purpose |
+|----------|-------|---------|
+| `HALF_LIFE_MS` | `7_776_000_000` (90 days) | Tone preference exponential decay half-life |
+| Storage key (entries) | `'trackerEntries'` | IndexedDB key for serialized entries |
+
+### `src/infra/tone/tone-profile-storage.ts`
+
+| Constant | Value | Purpose |
+|----------|-------|---------|
+| `PROFILE_KEY` | `'currentProfile'` | IndexedDB key for stored ToneProfile |
+
+### `src/infra/tone/tone-worker.ts`
+
+| Constant | Value | Purpose |
+|----------|-------|---------|
+| Model name | `'SamLowe/roberta-base-go_emotions'` | HuggingFace model identifier |
+| Quantization | `quantized: true` | INT8 quantized (~125MB) |
+| Pipeline task | `'text-classification'` | Transformers pipeline task type |
+| `top_k` | `null` | Returns all 28 emotion scores (not just top-K) |
+
+### `src/entrypoints/background/handlers.ts` (tone-related additions)
+
+| Constant | Value | Purpose |
+|----------|-------|---------|
+| `computeCosineSimilarity` | Cosine similarity function | Computes tone match between candidate emotions and user preferences |
+| `toneScore` range | `[-1, 1]` | −1 = active mismatch, 0 = no data, +1 = perfect match |
+| Offscreen message type | `'offscreen:classifyTone'` | Message type for tone classification via offscreen worker |
+
+---
+
+## 21. Discrepancies with TESTING_AND_DEBUGGING_GUIDE.md
 
 ### HIGH severity
 
